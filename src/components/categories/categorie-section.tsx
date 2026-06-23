@@ -480,8 +480,17 @@ export default function CategoriesSection() {
       {/* ── Header ── */}
       <div className="cats-header">
         <div>
-          <p className="section-label">Catalogue</p>
-          <h2 className="cats-title">Tous les produits</h2>
+          <div className="cats-live-badge">
+            <span className="cats-live-ring" aria-hidden="true">
+              <span className="cats-live-dot" />
+            </span>
+            {loading
+              ? "Chargement…"
+              : <><strong>{products.length}</strong> produits disponibles</>}
+          </div>
+          <h2 className="cats-title">
+            Toutes nos <span className="cats-title-accent">cartes</span>
+          </h2>
         </div>
         <div className="cats-header-right">
           <div className="view-toggle">
@@ -606,16 +615,49 @@ export default function CategoriesSection() {
           align-items: flex-end; margin-bottom: 1.5rem;
           flex-wrap: wrap; gap: 12px;
         }
+
+        /* Live badge */
+        .cats-live-badge {
+          display: inline-flex; align-items: center; gap: 8px;
+          font-size: 13px; color: var(--text-muted); margin-bottom: 8px;
+        }
+        .cats-live-badge strong { color: var(--text); font-weight: 700; }
+        .cats-live-ring {
+          position: relative; display: flex;
+          align-items: center; justify-content: center;
+          width: 18px; height: 18px; flex-shrink: 0;
+        }
+        .cats-live-ring::before {
+          content: ''; position: absolute; inset: 0; border-radius: 50%;
+          background: rgba(34,197,94,0.2);
+          animation: catsRingPulse 1.8s ease-in-out infinite;
+        }
+        .cats-live-dot {
+          width: 8px; height: 8px; border-radius: 50%;
+          background: #22c55e; position: relative; z-index: 1;
+        }
+        @keyframes catsRingPulse {
+          0%,100% { transform: scale(1); opacity: 0.6; }
+          50%      { transform: scale(1.6); opacity: 0; }
+        }
+
         .cats-title {
           font-size: clamp(22px, 4vw, 32px); font-weight: 800;
           color: var(--text); letter-spacing: -0.5px;
-          margin: 4px 0 0; font-family: var(--font-display, inherit);
+          margin: 0; font-family: var(--font-display, inherit);
+        }
+        .cats-title-accent {
+          background: linear-gradient(90deg, var(--violet), var(--cyan));
+          -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+          background-clip: text;
         }
         .cats-header-right { display: flex; align-items: center; gap: 12px; }
         .see-all-link {
-          color: var(--cyan); font-size: 14px; font-weight: 600;
+          color: var(--violet); font-size: 14px; font-weight: 600;
           text-decoration: none; white-space: nowrap;
+          transition: color 0.15s;
         }
+        .see-all-link:hover { color: var(--cyan); }
 
         /* View toggle */
         .view-toggle {
@@ -628,7 +670,7 @@ export default function CategoriesSection() {
           background: transparent; color: var(--text-muted);
           cursor: pointer; transition: all 0.15s; display: flex; align-items: center;
         }
-        .view-btn--active { background: rgba(255,255,255,0.1); color: var(--cyan); }
+        .view-btn--active { background: rgba(124,58,237,0.12); color: var(--violet); }
 
         /* Pills */
         .cat-pills-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -641,10 +683,10 @@ export default function CategoriesSection() {
           -webkit-tap-highlight-color: transparent;
         }
         .cat-pill--all.cat-pill--all-active {
-          border-color: rgba(123,47,255,0.55) !important;
-          background: rgba(123,47,255,0.15) !important;
-          color: #c4a0ff !important;
-          box-shadow: 0 0 18px rgba(123,47,255,0.2) !important;
+          border-color: rgba(124,58,237,0.5) !important;
+          background: rgba(124,58,237,0.12) !important;
+          color: var(--violet) !important;
+          box-shadow: 0 0 18px rgba(124,58,237,0.2) !important;
         }
         .cat-pill-logo { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; flex-shrink: 0; }
         .cat-pill-icon { font-size: 15px; }
@@ -682,9 +724,11 @@ export default function CategoriesSection() {
           border-radius: 20px; border: 1px solid rgba(255,255,255,0.07);
           overflow: hidden; position: relative; cursor: pointer;
           animation: heroFadeIn 0.3s ease both;
-          transition: transform 0.25s, border-color 0.25s; min-height: 200px;
+          transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s; min-height: 200px;
         }
+        html.light .hero-prod-card { border-color: rgba(0,0,0,0.07); }
         .hero-prod-card:hover { transform: translateY(-5px); border-color: rgba(255,255,255,0.13); }
+        html.light .hero-prod-card:hover { border-color: var(--border-violet); box-shadow: 0 12px 32px var(--violet-glow); }
         .hero-prod-glow { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.3s; z-index: 0; }
         .hero-prod-scanlines {
           position: absolute; inset: 0; z-index: 1; pointer-events: none;
@@ -756,7 +800,9 @@ export default function CategoriesSection() {
           animation: heroFadeIn 0.25s ease both;
           transition: transform 0.22s, box-shadow 0.22s, border-color 0.22s;
         }
+        html.light .compact-card { border-color: rgba(0,0,0,0.06); }
         .compact-card:hover { transform: translateY(-5px); border-color: rgba(255,255,255,0.12); }
+        html.light .compact-card:hover { border-color: var(--border-violet); box-shadow: 0 10px 28px var(--violet-glow); }
         .compact-glow { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.3s; }
         .compact-media {
           width: 100%; aspect-ratio: 1.5; border-radius: 12px;

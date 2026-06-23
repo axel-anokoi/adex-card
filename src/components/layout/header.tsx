@@ -17,7 +17,9 @@ const categories = [
 ];
 
 const navLinks = [
-  { href: "/shop", label: "Boutique" },
+  { href: "/shop",               label: "Produits",          icon: "🛍️" },
+  { href: "/#comment-ca-marche", label: "Comment ça marche", icon: "❓" },
+  { href: "/contact",            label: "Contact",           icon: "💬" },
 ];
 
 export function Header() {
@@ -415,17 +417,29 @@ export function Header() {
               </div>
             ) : (
               <>
-                <Link href="/login" className="btn-sm btn-outline">
+                <Link
+                  href="/login"
+                  className="nav-link"
+                  style={{ color: "var(--text-muted)" }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = hoverSurface;
+                    e.currentTarget.style.color = "var(--text)";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = "transparent";
+                    e.currentTarget.style.color = "var(--text-muted)";
+                  }}
+                >
                   Connexion
                 </Link>
 
                 <Link
                   href="/register"
                   style={{
-                    background: "linear-gradient(135deg,var(--cyan),#00c8b0)",
-                    color: "#000",
+                    background: "linear-gradient(135deg, var(--violet), #6366f1)",
+                    color: "#fff",
                     fontWeight: 700,
-                    boxShadow: "0 0 20px var(--cyan-glow)",
+                    boxShadow: "0 4px 16px var(--violet-glow)",
                   }}
                   className="btn-sm btn-register"
                 >
@@ -485,133 +499,122 @@ export function Header() {
           </div>
         </div>
 
-        {/* ── Mobile drawer ── */}
+        {/* ── Mobile drawer v2 ── */}
         {mobileOpen && (
-          <nav
-            className="mobile-drawer"
-            aria-label="Menu mobile"
-            style={{
-              background: "color-mix(in srgb, var(--bg2) 96%, transparent)",
-              borderBottom: "1px solid var(--border)",
-              backdropFilter: "blur(20px)",
-              WebkitBackdropFilter: "blur(20px)",
-            }}
-          >
-            {/* Categories */}
-            <p className="drawer-section-label">Catégories</p>
-            {categories.map((cat) => (
-              <Link
-                key={cat.slug}
-                href={`/shop?category=${cat.slug}`}
-                onClick={() => setMobileOpen(false)}
-                style={{ color: "var(--text-muted)" }}
-                className="drawer-link"
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = hoverSurface;
-                  e.currentTarget.style.color = "var(--text)";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "transparent";
-                  e.currentTarget.style.color = "var(--text-muted)";
-                }}
-              >
-                <span>{cat.icon}</span>
-                <span className={cat.colorClass}>{cat.name}</span>
-              </Link>
-            ))}
+          <>
+            {/* Backdrop */}
+            <div className="md-backdrop" onClick={() => setMobileOpen(false)} aria-hidden="true" />
 
-            <div style={{ margin: "8px 0", borderTop: "1px solid var(--border)" }} />
+            <nav className="mobile-drawer" aria-label="Menu mobile">
 
-            {/* Main links */}
-            <p className="drawer-section-label">Navigation</p>
-            {navLinks.map((link) => {
-              const active = pathname === link.href;
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMobileOpen(false)}
-                  style={{
-                    color: active ? "var(--text)" : "var(--text-muted)",
-                    background: active ? hoverSurface : "transparent",
-                  }}
-                  className="drawer-link"
-                  aria-current={active ? "page" : undefined}
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
+              {/* ── User profile card (authenticated) ── */}
+              {isAuthenticated && (
+                <div className="md-profile">
+                  <div className="md-avatar">
+                    {displayName.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="md-profile-info">
+                    <div className="md-profile-name">{displayName}</div>
+                    <div className="md-profile-email">{user?.email}</div>
+                  </div>
+                  {isAdmin && <span className="md-admin-tag">ADMIN</span>}
+                </div>
+              )}
 
-{/* Auth */}
-            {isAuthenticated ? (
-              <div className="drawer-auth">
-                <Link
-                  href="/dashboard"
-                  onClick={() => setMobileOpen(false)}
-                  style={{ ...softSurface, textAlign: "center" }}
-                  className="drawer-auth-btn"
-                >
-                  🏠 Mon compte
-                </Link>
-                <Link
-                  href="/profile"
-                  onClick={() => setMobileOpen(false)}
-                  style={{ ...softSurface, textAlign: "center" }}
-                  className="drawer-auth-btn"
-                >
-                  👤 Mon profil
-                </Link>
-                <Link
-                  href="/dashboard"
-                  onClick={() => setMobileOpen(false)}
-                  style={{ ...softSurface, textAlign: "center" }}
-                  className="drawer-auth-btn"
-                >
-                  🎁 Mes achats
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    handleSignOut();
-                  }}
-                  disabled={signingOut}
-                  style={{
-                    ...softSurface,
-                    textAlign: "center",
-                    border: "none",
-                    cursor: signingOut ? "wait" : "pointer",
-                  }}
-                  className="drawer-auth-btn"
-                >
-                  🚪 Déconnexion
-                </button>
+              {/* ── Category grid ── */}
+              <div>
+                <p className="md-section-label">Catégories</p>
+                <div className="md-cats-grid">
+                  {categories.map((cat) => (
+                    <Link
+                      key={cat.slug}
+                      href={`/shop?category=${cat.slug}`}
+                      onClick={() => setMobileOpen(false)}
+                      className={`md-cat-tile md-cat-${cat.slug}`}
+                    >
+                      <span className="md-cat-icon">{cat.icon}</span>
+                      <span className="md-cat-name">{cat.name}</span>
+                    </Link>
+                  ))}
+                </div>
               </div>
-            ) : (
-              <div className="drawer-auth">
-                <Link
-                  href="/login"
-                  onClick={() => setMobileOpen(false)}
-                  style={{ ...softSurface, textAlign: "center" }}
-                  className="drawer-auth-btn"
-                >
-                  Connexion
-                </Link>
-                <Link
-                  href="/register"
-                  onClick={() => setMobileOpen(false)}
-                  style={{
-                    background: "linear-gradient(135deg,var(--cyan),#00c8b0)",
-                    color: "#000",
-                  }}
-                  className="drawer-auth-btn drawer-auth-register"
-                >
-                  S&apos;inscrire gratuitement
-                </Link>
+
+              {/* ── Nav links ── */}
+              <div>
+                <p className="md-section-label">Navigation</p>
+                <div className="md-nav-links">
+                  {navLinks.map((link) => {
+                    const active = pathname === link.href;
+                    return (
+                      <Link
+                        key={link.href}
+                        href={link.href}
+                        onClick={() => setMobileOpen(false)}
+                        className={`md-nav-link${active ? " md-nav-link--active" : ""}`}
+                        aria-current={active ? "page" : undefined}
+                      >
+                        <span className="md-nav-icon">{link.icon}</span>
+                        <span className="md-nav-label">{link.label}</span>
+                        <svg className="md-nav-arrow" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                    );
+                  })}
+
+                  {isAuthenticated && (
+                    <>
+                      <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="md-nav-link">
+                        <span className="md-nav-icon">🏠</span>
+                        <span className="md-nav-label">Mon compte</span>
+                        <svg className="md-nav-arrow" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                      <Link href="/profile" onClick={() => setMobileOpen(false)} className="md-nav-link">
+                        <span className="md-nav-icon">👤</span>
+                        <span className="md-nav-label">Mon profil</span>
+                        <svg className="md-nav-arrow" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                      <Link href="/dashboard" onClick={() => setMobileOpen(false)} className="md-nav-link">
+                        <span className="md-nav-icon">🎁</span>
+                        <span className="md-nav-label">Mes achats</span>
+                        <svg className="md-nav-arrow" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
-            )}
-          </nav>
+
+              {/* ── Auth section (bottom) ── */}
+              <div className="md-auth-section">
+                {isAuthenticated ? (
+                  <button
+                    type="button"
+                    onClick={() => { setMobileOpen(false); handleSignOut(); }}
+                    disabled={signingOut}
+                    className="md-signout-btn"
+                  >
+                    🚪 {signingOut ? "Déconnexion…" : "Se déconnecter"}
+                  </button>
+                ) : (
+                  <>
+                    <Link href="/login" onClick={() => setMobileOpen(false)} className="md-login-btn">
+                      Connexion
+                    </Link>
+                    <Link href="/register" onClick={() => setMobileOpen(false)} className="md-register-btn">
+                      S&apos;inscrire gratuitement
+                    </Link>
+                  </>
+                )}
+              </div>
+
+            </nav>
+          </>
         )}
       </header>
 
@@ -752,11 +755,19 @@ export function Header() {
           animation: badgePulse 2s ease-in-out infinite;
         }
         .btn-register {
-          border-radius: 8px;
-          padding: 7px 16px;
-          transition: all 0.15s;
+          border-radius: 999px;
+          padding: 8px 20px;
+          transition: transform 0.15s, box-shadow 0.15s;
           font-size: 13px;
           white-space: nowrap;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          text-decoration: none;
+        }
+        .btn-register:hover {
+          transform: translateY(-1px);
+          box-shadow: 0 6px 20px var(--violet-glow);
         }
 
         /* ── Mobile actions ── */
@@ -791,61 +802,151 @@ export function Header() {
         .ham-open-2 { transform: scaleX(0); opacity: 0; }
         .ham-open-3 { transform: translateY(-7px) rotate(-45deg); }
 
-/* ── Mobile drawer ── */
-        .mobile-drawer {
-          position: absolute;
-          left: 0; right: 0;
+/* ── Mobile drawer v2 ── */
+        .md-backdrop {
+          position: fixed;
+          inset: 0;
           top: 64px;
-          z-index: 51;
-          padding: 12px 16px 16px;
-          /* Allow scroll if content overflows viewport height */
-          max-height: calc(100vh - 64px - 60px);
+          background: rgba(0,0,0,0.45);
+          z-index: 48;
+          animation: mdFadeIn 0.22s ease;
+        }
+        @keyframes mdFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .mobile-drawer {
+          position: fixed;
+          left: 0; right: 0;
+          top: 64px; bottom: 0;
+          z-index: 49;
           overflow-y: auto;
           -webkit-overflow-scrolling: touch;
+          display: flex;
+          flex-direction: column;
+          gap: 22px;
+          padding: 20px 16px 40px;
+          border-top: 1px solid var(--border);
+          animation: mdSlideDown 0.28s cubic-bezier(0.22,1,0.36,1) both;
+        }
+        html.light .mobile-drawer { background: #fafbff; }
+        html.dark  .mobile-drawer { background: var(--bg); }
+        @keyframes mdSlideDown {
+          from { opacity: 0; transform: translateY(-10px); }
+          to   { opacity: 1; transform: translateY(0); }
         }
         @media (min-width: 768px) {
           .mobile-drawer { display: none; }
+          .md-backdrop   { display: none; }
         }
-        .drawer-section-label {
-          padding: 4px 16px;
-          font-size: 10px;
-          font-weight: 700;
-          text-transform: uppercase;
-          letter-spacing: 0.12em;
-          color: var(--text-faint);
-          margin-bottom: 4px;
+
+        /* Profile card */
+        .md-profile {
+          display: flex; align-items: center; gap: 12px;
+          padding: 14px 16px; border-radius: 16px;
+          border: 1px solid var(--border);
+          background: color-mix(in srgb, var(--bg2) 80%, transparent);
         }
-        .drawer-link {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          border-radius: 10px;
-          padding: 11px 16px;
-          font-size: 14px;
-          transition: all 0.15s;
-          text-decoration: none;
+        .md-avatar {
+          width: 44px; height: 44px; border-radius: 50%;
+          display: flex; align-items: center; justify-content: center;
+          font-size: 18px; font-weight: 800; color: #fff; flex-shrink: 0;
+          background: linear-gradient(135deg, var(--violet), #6366f1);
         }
-        .drawer-auth {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          margin-top: 16px;
+        .md-profile-name  { font-size: 15px; font-weight: 700; color: var(--text); }
+        .md-profile-email { font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+        .md-admin-tag {
+          margin-left: auto; font-size: 9px; font-weight: 800;
+          letter-spacing: 0.06em; text-transform: uppercase;
+          background: linear-gradient(135deg, var(--cyan), var(--violet));
+          color: #000; border-radius: 6px; padding: 3px 8px;
         }
-        .drawer-auth-btn {
-          display: block;
-          border-radius: 10px;
-          padding: 12px 16px;
-          font-size: 14px;
-          font-weight: 600;
-          text-align: center;
-          text-decoration: none;
-          transition: all 0.15s;
+
+        /* Section labels */
+        .md-section-label {
+          font-size: 10px; font-weight: 700;
+          text-transform: uppercase; letter-spacing: 0.12em;
+          color: var(--text-faint); margin-bottom: 10px;
+        }
+
+        /* Category grid */
+        .md-cats-grid {
+          display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+        }
+        .md-cat-tile {
+          display: flex; flex-direction: column;
+          align-items: center; justify-content: center;
+          gap: 8px; padding: 18px 12px; border-radius: 16px;
+          border: 1px solid var(--border); text-decoration: none;
+          background: color-mix(in srgb, var(--bg2) 60%, transparent);
+          transition: transform 0.15s;
           -webkit-tap-highlight-color: transparent;
         }
-        .drawer-auth-register {
-          font-weight: 700;
-          letter-spacing: 0.01em;
+        .md-cat-tile:active { transform: scale(0.96); }
+        .md-cat-icon { font-size: 28px; }
+        .md-cat-name { font-size: 13px; font-weight: 700; color: var(--text); }
+        .md-cat-playstation { border-color: rgba(59,130,246,0.3); }
+        .md-cat-playstation:active { background: rgba(59,130,246,0.1); }
+        .md-cat-xbox        { border-color: rgba(34,197,94,0.3); }
+        .md-cat-xbox:active { background: rgba(34,197,94,0.1); }
+        .md-cat-nintendo    { border-color: rgba(239,68,68,0.3); }
+        .md-cat-nintendo:active { background: rgba(239,68,68,0.08); }
+        .md-cat-apple       { border-color: rgba(163,163,163,0.2); }
+        .md-cat-apple:active { background: rgba(163,163,163,0.06); }
+
+        /* Nav links */
+        .md-nav-links { display: flex; flex-direction: column; gap: 2px; }
+        .md-nav-link {
+          display: flex; align-items: center; gap: 14px;
+          padding: 14px 16px; border-radius: 14px;
+          text-decoration: none; font-size: 15px; font-weight: 600;
+          color: var(--text-muted); border: 1px solid transparent;
+          transition: background 0.15s, color 0.15s;
+          -webkit-tap-highlight-color: transparent;
         }
+        .md-nav-link:active { background: color-mix(in srgb, var(--text) 6%, transparent); }
+        .md-nav-link--active {
+          color: var(--violet); background: var(--violet-dim);
+          border-color: var(--border-violet);
+        }
+        .md-nav-icon  { font-size: 18px; width: 26px; text-align: center; flex-shrink: 0; }
+        .md-nav-label { flex: 1; }
+        .md-nav-arrow { width: 14px; height: 14px; opacity: 0.3; flex-shrink: 0; }
+
+        /* Auth section */
+        .md-auth-section {
+          margin-top: auto; display: flex;
+          flex-direction: column; gap: 10px;
+          padding-top: 20px; border-top: 1px solid var(--border);
+        }
+        .md-login-btn {
+          display: flex; align-items: center; justify-content: center;
+          padding: 14px 24px; border-radius: 999px;
+          border: 1px solid var(--border); font-size: 15px; font-weight: 600;
+          color: var(--text-muted); text-decoration: none;
+          transition: border-color 0.15s, color 0.15s;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .md-login-btn:active { border-color: var(--violet); color: var(--violet); }
+        .md-register-btn {
+          display: flex; align-items: center; justify-content: center;
+          padding: 15px 24px; border-radius: 999px;
+          font-size: 15px; font-weight: 700; color: #fff; text-decoration: none;
+          background: linear-gradient(135deg, var(--violet), #6366f1);
+          box-shadow: 0 4px 20px var(--violet-glow);
+          -webkit-tap-highlight-color: transparent;
+        }
+        .md-register-btn:active { opacity: 0.9; }
+        .md-signout-btn {
+          display: flex; align-items: center; justify-content: center;
+          padding: 14px; border-radius: 999px; width: 100%;
+          border: 1px solid var(--border); font-size: 14px; font-weight: 600;
+          color: var(--text-muted); background: transparent; cursor: pointer;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .md-signout-btn:active {
+          background: rgba(239,68,68,0.06); color: #ef4444;
+          border-color: rgba(239,68,68,0.3);
+        }
+        .md-signout-btn:disabled { opacity: 0.5; cursor: wait; }
 
         /* ── Animations ── */
         @keyframes logoPulse {

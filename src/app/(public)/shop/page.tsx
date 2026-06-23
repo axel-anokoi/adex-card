@@ -259,10 +259,10 @@ function CategoryPill({ slug, label, icon, count, active, onClick }: {
         color: meta.accent,
         boxShadow: `0 0 18px rgba(${meta.accentRgb},0.25)`,
       } : active ? {
-        borderColor: "rgba(123,47,255,0.55)",
-        background: "rgba(123,47,255,0.15)",
-        color: "#c4a0ff",
-        boxShadow: "0 0 18px rgba(123,47,255,0.2)",
+        borderColor: "rgba(124,58,237,0.5)",
+        background: "rgba(124,58,237,0.12)",
+        color: "var(--violet)",
+        boxShadow: "0 0 18px rgba(124,58,237,0.2)",
       } : {}}
     >
       {icon && <span className="sp-pill-icon">{icon}</span>}
@@ -332,13 +332,21 @@ export default function ShopPage() {
     <div className="shop-page">
       {/* ── Header ── */}
       <div className="shop-header">
-        <div>
-          <p className="section-label">Catalogue</p>
+        <div className="shop-header-orb" aria-hidden="true" />
+        <div style={{ position: "relative", zIndex: 1 }}>
+          <div className="shop-live-badge">
+            <span className="shop-live-ring" aria-hidden="true">
+              <span className="shop-live-dot" />
+            </span>
+            {products.length > 0 && !loading
+              ? <><strong>{products.length}</strong> produits en stock</>
+              : "Catalogue en ligne"}
+          </div>
           <h1 className="shop-title">
             Boutique <span className="shop-title-accent">Gaming</span>
           </h1>
           <p className="shop-subtitle">
-            Cartes cadeaux officielles · Livraison instantanée · Paiement sécurisé
+            Cartes officielles · Livraison en 2 min · Wave &amp; Orange Money
           </p>
         </div>
       </div>
@@ -409,18 +417,64 @@ export default function ShopPage() {
         }
 
         /* Header */
-        .shop-header { margin-bottom: 2rem; }
+        .shop-header {
+          position: relative; overflow: hidden;
+          margin-bottom: 2rem; padding: 2rem 0 0.5rem;
+        }
+        .shop-header-orb {
+          position: absolute; width: 500px; height: 500px;
+          border-radius: 50%; top: -280px; right: -120px;
+          pointer-events: none; will-change: transform;
+        }
+        html.light .shop-header-orb {
+          background: radial-gradient(circle, rgba(124,58,237,0.09) 0%, transparent 65%);
+        }
+        html.dark .shop-header-orb {
+          background: radial-gradient(circle, rgba(139,92,246,0.14) 0%, transparent 65%);
+        }
+
+        /* Live badge */
+        .shop-live-badge {
+          display: inline-flex; align-items: center; gap: 10px;
+          font-size: 13px; color: var(--text-muted); margin-bottom: 10px;
+        }
+        .shop-live-badge strong { color: var(--text); font-weight: 700; }
+        .shop-live-ring {
+          position: relative; display: flex;
+          align-items: center; justify-content: center;
+          width: 18px; height: 18px; flex-shrink: 0;
+        }
+        .shop-live-ring::before {
+          content: ''; position: absolute; inset: 0; border-radius: 50%;
+          background: rgba(34,197,94,0.2);
+          animation: shopLivePulse 1.8s ease-in-out infinite;
+        }
+        .shop-live-dot {
+          width: 8px; height: 8px; border-radius: 50%;
+          background: #22c55e; display: block; position: relative; z-index: 1;
+        }
+        @keyframes shopLivePulse {
+          0%,100% { transform: scale(1); opacity: 0.6; }
+          50%      { transform: scale(1.6); opacity: 0; }
+        }
+
         .shop-title {
           font-size: clamp(2rem, 5vw, 3rem); font-weight: 800;
           color: var(--text); letter-spacing: -1.5px;
-          margin: 6px 0 10px; font-family: var(--font-display, inherit);
+          margin: 0 0 10px; font-family: var(--font-display, inherit);
           line-height: 1.1;
         }
         .shop-title-accent {
-          background: linear-gradient(135deg, var(--cyan, #00ffe0), var(--violet, #7b2fff));
-          -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+          background: linear-gradient(135deg, var(--violet), var(--cyan));
+          -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+          background-clip: text;
         }
-        .shop-subtitle { font-size: 15px; color: var(--text-muted, #888); line-height: 1.5; }
+        .shop-subtitle { font-size: 14px; color: var(--text-muted); line-height: 1.5; }
+
+        /* Light mode page gradient */
+        html.light .shop-page {
+          background: linear-gradient(180deg, #f5f3ff 0%, #fafbff 180px, var(--bg) 360px);
+        }
 
         /* Pills */
         .sp-pills-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
