@@ -65,6 +65,9 @@ function HeroSection() {
       <section className="hero-section">
         {/* ── Aurora background orbs ── */}
         <div className="hero-orb ho-violet" aria-hidden="true" />
+        <div className="hero-orb ho-rose"   aria-hidden="true" />
+        <div className="hero-orb ho-indigo" aria-hidden="true" />
+        <div className="hero-orb ho-amber"  aria-hidden="true" />
         <div className="hero-orb ho-cyan"   aria-hidden="true" />
         <div className="hero-orb ho-mint"   aria-hidden="true" />
 
@@ -251,49 +254,83 @@ function HeroSection() {
           background: var(--bg);
         }
 
-        /* ── Aurora orbs ── */
+        /* ═══════════════════════════
+           AURORA ORBS — 6 cercles flous
+        ═══════════════════════════ */
         .hero-orb {
           position: absolute;
           border-radius: 50%;
           pointer-events: none;
           will-change: transform;
         }
+
+        /* 1 ── Violet  |  grand, coin haut-gauche, ancre du thème */
         .ho-violet {
-          width: 520px; height: 520px;
-          top: -160px; left: -80px;
-          animation: orbA 12s ease-in-out infinite alternate;
+          width: 640px; height: 640px;
+          top: -220px; left: -140px;
+          filter: blur(100px);
+          animation: orbA 14s ease-in-out infinite alternate;
         }
-        html.light .ho-violet { background: radial-gradient(circle, rgba(124,58,237,0.14) 0%, transparent 70%); }
-        html.dark  .ho-violet { background: radial-gradient(circle, rgba(139,92,246,0.18) 0%, transparent 70%); }
+        html.light .ho-violet { background: rgba(124, 58, 237, 0.18); }
+        html.dark  .ho-violet { background: rgba(139, 92, 246, 0.26); }
 
+        /* 2 ── Rose  |  coin haut-droit, contrepoint chaud */
+        .ho-rose {
+          width: 360px; height: 360px;
+          top: -80px; right: -90px;
+          filter: blur(75px);
+          animation: orbB 11s ease-in-out 1.8s infinite alternate;
+        }
+        html.light .ho-rose { background: rgba(236, 72, 153, 0.11); }
+        html.dark  .ho-rose { background: rgba(236, 72, 153, 0.19); }
+
+        /* 3 ── Indigo  |  centre-haut, pont entre violet et rose */
+        .ho-indigo {
+          width: 260px; height: 260px;
+          top: 8%; left: 38%;
+          filter: blur(65px);
+          animation: orbC 9s ease-in-out 4s infinite alternate;
+        }
+        html.light .ho-indigo { background: rgba(99, 102, 241, 0.1); }
+        html.dark  .ho-indigo { background: rgba(99, 102, 241, 0.18); }
+
+        /* 4 ── Amber  |  bas-gauche, chaleur de contraste */
+        .ho-amber {
+          width: 310px; height: 310px;
+          bottom: 8%; left: 2%;
+          filter: blur(80px);
+          animation: orbD 12s ease-in-out 2.5s infinite alternate;
+        }
+        html.light .ho-amber { background: rgba(245, 158, 11, 0.1); }
+        html.dark  .ho-amber { background: rgba(245, 158, 11, 0.14); }
+
+        /* 5 ── Cyan / Bleu  |  grand, bas-droit, profondeur froide */
         .ho-cyan {
-          width: 400px; height: 400px;
-          bottom: -80px; right: -60px;
-          animation: orbB 10s ease-in-out 2s infinite alternate;
+          width: 520px; height: 520px;
+          bottom: -130px; right: -100px;
+          filter: blur(95px);
+          animation: orbE 10s ease-in-out 1s infinite alternate;
         }
-        html.light .ho-cyan { background: radial-gradient(circle, rgba(37,99,235,0.1) 0%, transparent 70%); }
-        html.dark  .ho-cyan { background: radial-gradient(circle, rgba(59,130,246,0.15) 0%, transparent 70%); }
+        html.light .ho-cyan { background: rgba(37, 99, 235, 0.13); }
+        html.dark  .ho-cyan { background: rgba(59, 130, 246, 0.21); }
 
+        /* 6 ── Mint / Teal  |  centre-droit, halo zone cartes */
         .ho-mint {
-          width: 280px; height: 280px;
-          top: 45%; right: 25%;
-          animation: orbC 8s ease-in-out 5s infinite alternate;
+          width: 380px; height: 380px;
+          top: 28%; right: 10%;
+          filter: blur(72px);
+          animation: orbF 8s ease-in-out 6s infinite alternate;
         }
-        html.light .ho-mint { background: radial-gradient(circle, rgba(6,214,160,0.08) 0%, transparent 70%); }
-        html.dark  .ho-mint { background: radial-gradient(circle, rgba(6,214,160,0.12) 0%, transparent 70%); }
+        html.light .ho-mint { background: rgba(6, 214, 160, 0.09); }
+        html.dark  .ho-mint { background: rgba(6, 214, 160, 0.16); }
 
-        @keyframes orbA {
-          from { transform: translate(0, 0) scale(1); }
-          to   { transform: translate(50px, 35px) scale(1.08); }
-        }
-        @keyframes orbB {
-          from { transform: translate(0, 0) scale(1); }
-          to   { transform: translate(-45px, -55px) scale(0.92); }
-        }
-        @keyframes orbC {
-          from { transform: translate(0, 0) scale(1); }
-          to   { transform: translate(30px, -40px) scale(1.15); }
-        }
+        /* Chaque orb dérive dans une direction différente pour un mouvement organique */
+        @keyframes orbA { from { transform: translate(  0px,   0px) scale(1);    } to { transform: translate( 55px,  40px) scale(1.08); } }
+        @keyframes orbB { from { transform: translate(  0px,   0px) scale(1);    } to { transform: translate(-50px,  55px) scale(0.92); } }
+        @keyframes orbC { from { transform: translate(  0px,   0px) scale(1);    } to { transform: translate( 30px, -35px) scale(1.18); } }
+        @keyframes orbD { from { transform: translate(  0px,   0px) scale(1);    } to { transform: translate( 45px, -50px) scale(1.12); } }
+        @keyframes orbE { from { transform: translate(  0px,   0px) scale(1);    } to { transform: translate(-50px, -60px) scale(0.90); } }
+        @keyframes orbF { from { transform: translate(  0px,   0px) scale(1);    } to { transform: translate( 35px, -42px) scale(1.22); } }
 
         /* ── Inner layout ── */
         .hero-inner {

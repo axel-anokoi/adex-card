@@ -1,7 +1,31 @@
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
 
-export function Footer() {
+const DEFAULTS = {
+  location: "Abidjan, Côte d'Ivoire",
+  contact_email: "support@AdexCard.ci",
+  contact_phone: "+225 07 05 89 80 80",
+  context: "La plateforme gaming ivoirienne",
+  description:
+    "La plateforme gaming ivoirienne pour acheter tes cartes USA, Xbox, Nintendo, iTunes. Livraison instantanée, paiement local sécurisé.",
+};
+
+async function getPlatformSettings() {
+  try {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("platform_settings")
+      .select("location, contact_email, contact_phone, context, description")
+      .single();
+    return data ?? DEFAULTS;
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+export async function Footer() {
   const year = new Date().getFullYear();
+  const settings = await getPlatformSettings();
 
   return (
     <>
@@ -35,11 +59,10 @@ export function Footer() {
               </span>
             </Link>
             <p className="mt-4 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              La plateforme gaming ivoirienne pour acheter tes cartes USA, Xbox, Nintendo, iTunes.
-              Livraison instantanee, paiement local securise.
+              {settings.description}
             </p>
             <div className="mt-4 flex items-center gap-2 flex-wrap">
-<span className="badge badge-green">⚡ Livraison {"<"} 2 min</span>
+              <span className="badge badge-green">⚡ Livraison {"<"} 2 min</span>
               <span className="badge badge-cyan">🔒 Paiement securise</span>
             </div>
           </div>
@@ -99,9 +122,9 @@ export function Footer() {
               Contact
             </h3>
             <ul className="space-y-2" style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.8 }}>
-              <li>📍 Abidjan, Cote d&apos;Ivoire</li>
-              <li>📧 support@AdexCard.ci</li>
-              <li>📱 +225 07 05 89 80 80</li>
+              <li>📍 {settings.location}</li>
+              <li>📧 {settings.contact_email}</li>
+              <li>📱 {settings.contact_phone}</li>
               <li style={{ fontSize: 11, color: "var(--text-faint)" }}>Disponible 7j/7 — 8h a 22h</li>
             </ul>
           </div>

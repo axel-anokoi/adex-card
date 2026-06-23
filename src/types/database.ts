@@ -79,6 +79,17 @@ users: {
           created_at: string;
         };
       };
+      platform_settings: {
+        Row: {
+          id: string;
+          location: string;
+          contact_email: string;
+          contact_phone: string;
+          context: string;
+          description: string;
+          updated_at: string;
+        };
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

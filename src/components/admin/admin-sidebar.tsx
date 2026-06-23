@@ -10,15 +10,16 @@ type SidebarItem = {
 };
 
 const sidebarItems: SidebarItem[] = [
-  { id: "dashboard",  label: "Dashboard",  icon: "⚡" },
-  { id: "stats",      label: "Stats",       icon: "📊" },
-  { id: "categorie",  label: "Catégorie",   icon: "🎮" },
-  { id: "produit",    label: "Produit",     icon: "🎁" },
-  { id: "code",       label: "Code",        icon: "🔑" },
-  { id: "client",     label: "Client",      icon: "👥" },
-  { id: "publicite",  label: "Publicité",   icon: "📢" },
-  { id: "paiement",   label: "Paiement",    icon: "💳" },
-  { id: "profil",     label: "Mon profil",  icon: "👤" },
+  { id: "dashboard",  label: "Dashboard",   icon: "⚡" },
+  { id: "stats",      label: "Stats",        icon: "📊" },
+  { id: "categorie",  label: "Catégorie",    icon: "🎮" },
+  { id: "produit",    label: "Produit",      icon: "🎁" },
+  { id: "code",       label: "Code",         icon: "🔑" },
+  { id: "client",     label: "Client",       icon: "👥" },
+  { id: "publicite",  label: "Publicité",    icon: "📢" },
+  { id: "paiement",   label: "Paiement",     icon: "💳" },
+  { id: "plateforme", label: "Plateforme",   icon: "🌐" },
+  { id: "profil",     label: "Mon profil",   icon: "👤" },
 ];
 
 interface AdminSidebarProps {

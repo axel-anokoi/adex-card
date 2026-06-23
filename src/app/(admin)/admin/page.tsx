@@ -18,8 +18,9 @@ import { CodeManager } from "@/components/admin/code-manager";
 import { StatsTab, StatsData } from "@/components/admin/stats/stats-tab";
 import { PaymentsTab } from "@/components/admin/payments-tab";
 import { ClientManager } from "@/components/admin/client-manager";
+import { PlatformSettingsEditor } from "@/components/admin/platform-settings-editor";
 
-type TabType = "overview" | "stats" | "purchases" | "refunds" | "discounts" | "users" | "audit" | "categorie" | "produit" | "code" | "profil";
+type TabType = "overview" | "stats" | "purchases" | "refunds" | "discounts" | "users" | "audit" | "categorie" | "produit" | "code" | "plateforme" | "profil";
 
 interface Stats {
   salesToday: number;
@@ -327,6 +328,7 @@ const handleTabChange = (tab: string) => {
       client:     "users",
       publicite:  "discounts",
       paiement:   "purchases",
+      plateforme: "plateforme",
       profil:     "profil",
     };
     setActiveTab(tabMap[tab] || (tab as TabType));
@@ -436,6 +438,12 @@ const handleTabChange = (tab: string) => {
               {activeTab === "categorie" && <CategoryManager />}
               {activeTab === "produit" && <ProductManager />}
               {activeTab === "code" && <CodeManager />}
+            </div>
+          )}
+
+          {activeTab === "plateforme" && (
+            <div className="rounded-xl border p-6" style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}>
+              <PlatformSettingsEditor />
             </div>
           )}
 

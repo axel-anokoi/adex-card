@@ -130,6 +130,14 @@ export function Header() {
           WebkitBackdropFilter: "blur(20px)",
         }}
       >
+        {/* ── Aurora orbs ── */}
+        <div className="h-orb-layer" aria-hidden="true">
+          <div className="h-orb h-orb-violet" />
+          <div className="h-orb h-orb-rose"   />
+          <div className="h-orb h-orb-amber"  />
+          <div className="h-orb h-orb-cyan"   />
+        </div>
+
         <div className="header-inner">
 
           {/* ── Logo ── */}
@@ -499,11 +507,13 @@ export function Header() {
           </div>
         </div>
 
-        {/* ── Mobile drawer v2 ── */}
-        {mobileOpen && (
-          <>
-            {/* Backdrop */}
-            <div className="md-backdrop" onClick={() => setMobileOpen(false)} aria-hidden="true" />
+      </header>
+
+      {/* ── Mobile drawer v2 ── hors du <header> pour éviter le containing block backdrop-filter */}
+      {mobileOpen && (
+        <>
+          {/* Backdrop */}
+          <div className="md-backdrop" onClick={() => setMobileOpen(false)} aria-hidden="true" />
 
             <nav className="mobile-drawer" aria-label="Menu mobile">
 
@@ -616,7 +626,6 @@ export function Header() {
             </nav>
           </>
         )}
-      </header>
 
       {/* ── Styles ── */}
       <style>{`
@@ -628,6 +637,8 @@ export function Header() {
           height: 64px;
         }
         .header-inner {
+          position: relative;
+          z-index: 1;
           margin: 0 auto;
           max-width: 1200px;
           height: 100%;
@@ -1002,6 +1013,72 @@ export function Header() {
             display: flex;
           }
         }
+
+        /* ═══════════════════════════════════════
+           HEADER AURORA ORBS
+           Clippés dans h-orb-layer (overflow:hidden)
+           sans bloquer les dropdowns qui sont
+           dans header-inner (z-index:1 au-dessus)
+        ═══════════════════════════════════════ */
+        .h-orb-layer {
+          position: absolute;
+          inset: 0;
+          overflow: hidden;
+          pointer-events: none;
+          z-index: 0;
+        }
+        .h-orb {
+          position: absolute;
+          border-radius: 50%;
+          pointer-events: none;
+          will-change: transform;
+        }
+
+        /* 1 ── Violet  |  coin haut-gauche, ancre du thème */
+        .h-orb-violet {
+          width: 260px; height: 260px;
+          top: -120px; left: -70px;
+          filter: blur(65px);
+          animation: hOrbA 12s ease-in-out infinite alternate;
+        }
+        html.light .h-orb-violet { background: rgba(124, 58, 237, 0.18); }
+        html.dark  .h-orb-violet { background: rgba(139, 92, 246, 0.26); }
+
+        /* 2 ── Rose  |  tiers gauche, pont chaud */
+        .h-orb-rose {
+          width: 200px; height: 200px;
+          top: -90px; left: 22%;
+          filter: blur(55px);
+          animation: hOrbB 9s ease-in-out 2s infinite alternate;
+        }
+        html.light .h-orb-rose { background: rgba(236, 72, 153, 0.12); }
+        html.dark  .h-orb-rose { background: rgba(236, 72, 153, 0.18); }
+
+        /* 3 ── Amber  |  centre-droit, chaleur */
+        .h-orb-amber {
+          width: 180px; height: 180px;
+          top: -70px; right: 28%;
+          filter: blur(50px);
+          animation: hOrbC 10s ease-in-out 4s infinite alternate;
+        }
+        html.light .h-orb-amber { background: rgba(245, 158, 11, 0.1); }
+        html.dark  .h-orb-amber { background: rgba(245, 158, 11, 0.14); }
+
+        /* 4 ── Cyan  |  coin haut-droit, froid */
+        .h-orb-cyan {
+          width: 240px; height: 240px;
+          top: -110px; right: -60px;
+          filter: blur(60px);
+          animation: hOrbD 11s ease-in-out 1s infinite alternate;
+        }
+        html.light .h-orb-cyan { background: rgba(37,  99, 235, 0.14); }
+        html.dark  .h-orb-cyan { background: rgba(59, 130, 246, 0.22); }
+
+        /* Dérives douces, chaque orb va dans une direction opposée */
+        @keyframes hOrbA { from { transform: translate(  0px,  0px); } to { transform: translate( 25px, 18px); } }
+        @keyframes hOrbB { from { transform: translate(  0px,  0px); } to { transform: translate(-20px, 22px); } }
+        @keyframes hOrbC { from { transform: translate(  0px,  0px); } to { transform: translate( 18px,-15px); } }
+        @keyframes hOrbD { from { transform: translate(  0px,  0px); } to { transform: translate(-22px, 20px); } }
       `}</style>
     </>
   );
