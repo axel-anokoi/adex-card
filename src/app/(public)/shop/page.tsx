@@ -19,6 +19,8 @@ interface Product {
   image: string;
   stock_available: number;
   is_active: boolean;
+  usageGuideSteps?: string[];
+  regionNotice?: { title: string | null; body: string | null; steps: string[] } | null;
 }
 
 // ─────────────────────────────────────────

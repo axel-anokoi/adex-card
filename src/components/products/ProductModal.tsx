@@ -2,6 +2,7 @@
 "use client";
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { UsageGuide } from "./UsageGuide";
 
 // ─── Types ───────────────────────────────────────────────
 interface Product {
@@ -12,6 +13,8 @@ interface Product {
   image: string;
   cat: string;
   stock_available?: number;
+  usageGuideSteps?: string[];
+  regionNotice?: { title: string | null; body: string | null; steps: string[] } | null;
 }
 
 interface ProductModalProps {
@@ -319,6 +322,14 @@ export function ProductModal({ product, onClose, onAddToCart }: ProductModalProp
                   Continuer mes achats
                 </button>
               </div>
+
+              <UsageGuide
+                steps={product.usageGuideSteps ?? []}
+                regionNotice={product.regionNotice}
+                accent={meta.accent}
+                accentRgb={meta.accentRgb}
+                isLight={isLight}
+              />
             </div>
           </div>
         </div>

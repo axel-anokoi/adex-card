@@ -7,6 +7,10 @@ const categorySchema = z.object({
   slug: z.string().min(1, "Le slug est requis"),
   logo_url: z.string().optional().nullable(),
   is_active: z.boolean().optional(),
+  usage_guide_steps: z.array(z.string()).optional(),
+  region_notice_title: z.string().optional().nullable(),
+  region_notice_body: z.string().optional().nullable(),
+  region_notice_steps: z.array(z.string()).optional(),
 });
 
 async function checkAdmin() {

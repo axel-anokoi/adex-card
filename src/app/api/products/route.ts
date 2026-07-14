@@ -29,7 +29,7 @@ let query = supabase
       .from("products")
       .select(`
         id,
-        category:category_id(slug, name, logo_url),
+        category:category_id(slug, name, logo_url, usage_guide_steps, region_notice_title, region_notice_body, region_notice_steps),
         amount,
         sell_price,
         stock_available,
@@ -57,6 +57,8 @@ let query = supabase
       const catSlug = product.category?.slug || "unknown";
       const catName = product.category?.name || "Unknown";
       const logoUrl = product.category?.logo_url;
+      const regionTitle = product.category?.region_notice_title;
+      const regionBody = product.category?.region_notice_body;
 
       console.log("Transforming product:", { id: product.id, catSlug, catName, amount: product.amount, sellPrice: product.sell_price, logoUrl });
 
@@ -70,6 +72,10 @@ let query = supabase
         image: product.image_url || logoUrl || CATEGORY_ICONS[catSlug] || "💳",
         stock_available: product.stock_available,
         is_active: product.is_active,
+        usageGuideSteps: product.category?.usage_guide_steps || [],
+        regionNotice: regionTitle || regionBody
+          ? { title: regionTitle || null, body: regionBody || null, steps: product.category?.region_notice_steps || [] }
+          : null,
       };
     });
 

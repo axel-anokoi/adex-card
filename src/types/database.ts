@@ -10,6 +10,10 @@ export interface Database {
           slug: string;
           logo_url: string | null;
           is_active: boolean;
+          usage_guide_steps: string[];
+          region_notice_title: string | null;
+          region_notice_body: string | null;
+          region_notice_steps: string[];
           created_at: string;
           updated_at: string;
         };

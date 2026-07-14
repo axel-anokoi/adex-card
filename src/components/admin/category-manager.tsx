@@ -9,6 +9,10 @@ interface Category {
   slug: string;
   logo_url: string | null;
   is_active: boolean;
+  usage_guide_steps: string[];
+  region_notice_title: string | null;
+  region_notice_body: string | null;
+  region_notice_steps: string[];
   created_at: string;
   updated_at: string;
 }
@@ -46,8 +50,15 @@ const [formData, setFormData] = useState({
     slug: "",
     logo_url: "",
 is_active: true,
+    usage_guide_steps: "",
+    region_notice_title: "",
+    region_notice_body: "",
+    region_notice_steps: "",
   });
   const [logoFile, setLogoFile] = useState<File | null>(null);
+
+  const linesToArray = (value: string) =>
+    value.split("\n").map((s) => s.trim()).filter(Boolean);
 
   const fetchCategories = async () => {
     try {
@@ -91,7 +102,15 @@ const handleSubmit = async (e: React.FormEvent) => {
         }
       }
 
-      const payload = { ...formData, logo_url: logoUrl };
+      const payload = {
+        ...(editingId ? { id: editingId } : {}),
+        ...formData,
+        logo_url: logoUrl,
+        usage_guide_steps: linesToArray(formData.usage_guide_steps),
+        region_notice_title: formData.region_notice_title.trim() || null,
+        region_notice_body: formData.region_notice_body.trim() || null,
+        region_notice_steps: linesToArray(formData.region_notice_steps),
+      };
       const url = editingId
         ? `/api/admin/categories?id=${editingId}`
         : "/api/admin/categories";
@@ -125,6 +144,10 @@ const handleSubmit = async (e: React.FormEvent) => {
       slug: category.slug,
       logo_url: category.logo_url || "",
       is_active: category.is_active,
+      usage_guide_steps: (category.usage_guide_steps || []).join("\n"),
+      region_notice_title: category.region_notice_title || "",
+      region_notice_body: category.region_notice_body || "",
+      region_notice_steps: (category.region_notice_steps || []).join("\n"),
     });
     setShowCreate(true);
   };
@@ -166,7 +189,16 @@ const handleSubmit = async (e: React.FormEvent) => {
   };
 
 const resetForm = () => {
-    setFormData({ name: "", slug: "", logo_url: "", is_active: true });
+    setFormData({
+      name: "",
+      slug: "",
+      logo_url: "",
+      is_active: true,
+      usage_guide_steps: "",
+      region_notice_title: "",
+      region_notice_body: "",
+      region_notice_steps: "",
+    });
     setLogoFile(null);
     setShowCreate(false);
     setEditingId(null);
@@ -279,6 +311,62 @@ const resetForm = () => {
               </select>
             </div>
           </div>
+
+          <div className="mt-4">
+            <label className="mb-1 block text-sm font-medium">
+              Guide d&apos;utilisation (une étape par ligne)
+            </label>
+            <textarea
+              value={formData.usage_guide_steps}
+              onChange={(e) => setFormData({ ...formData, usage_guide_steps: e.target.value })}
+              placeholder={"Ouvrez l'App Store ou iTunes\nAppuyez sur votre profil → \"Entrer le code cadeau\"\nSaisissez le code reçu par email"}
+              rows={4}
+              className="w-full rounded-lg border border-black/20 p-2 font-mono text-sm"
+            />
+            <p className="mt-1 text-xs text-black/50">
+              Affiché sous &quot;Comment utiliser votre carte&quot; sur la fiche produit et le modal d&apos;achat.
+            </p>
+          </div>
+
+          <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
+            <p className="mb-3 text-sm font-medium">Avertissement régional (optionnel)</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium">Titre</label>
+                <input
+                  type="text"
+                  value={formData.region_notice_title}
+                  onChange={(e) => setFormData({ ...formData, region_notice_title: e.target.value })}
+                  placeholder="🇫🇷 Région France"
+                  className="w-full rounded-lg border border-black/20 p-2"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">Corps</label>
+                <input
+                  type="text"
+                  value={formData.region_notice_body}
+                  onChange={(e) => setFormData({ ...formData, region_notice_body: e.target.value })}
+                  placeholder="Cette carte est valable uniquement sur un compte configuré en France."
+                  className="w-full rounded-lg border border-black/20 p-2"
+                />
+              </div>
+            </div>
+            <div className="mt-4">
+              <label className="mb-1 block text-sm font-medium">Étapes spécifiques (une par ligne)</label>
+              <textarea
+                value={formData.region_notice_steps}
+                onChange={(e) => setFormData({ ...formData, region_notice_steps: e.target.value })}
+                placeholder={"Connectez-vous avec un Apple ID région France\nApp Store → Profil → Entrer le code cadeau\nSaisissez votre code"}
+                rows={3}
+                className="w-full rounded-lg border border-black/20 p-2 font-mono text-sm"
+              />
+            </div>
+            <p className="mt-2 text-xs text-black/50">
+              Laisser le titre et le corps vides pour ne rien afficher.
+            </p>
+          </div>
+
           <div className="mt-4 flex gap-2">
             <button type="button" onClick={resetForm} className="rounded-lg border border-black/20 px-4 py-2">
               Annuler

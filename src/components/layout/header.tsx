@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useRef, useEffect } from "react";
 import { useCart } from "@/context/CartContext";
@@ -141,25 +142,15 @@ export function Header() {
         <div className="header-inner">
 
           {/* ── Logo ── */}
-          <Link href="/" className="header-logo group">
-            <div
-              className="logo-box glitch-box"
-              style={{
-                background: "linear-gradient(135deg, var(--cyan), var(--violet))",
-                boxShadow: "0 0 20px var(--cyan-glow)",
-                animation: "logoPulse 3s ease-in-out infinite",
-              }}
-            >
-              A
-              <div className="glitch-layer" style={{ position: "absolute", inset: 0, borderRadius: "inherit" }} />
-            </div>
-            <span
-              className="logo-text relative glitch-text"
-              style={{ fontFamily: "var(--font-display)", color: "var(--text)" }}
-            >
-              AdexCard<span style={{ color: "var(--cyan)" }}>.ci</span>
-              <span className="glitch-layer-text" style={{ position: "absolute", inset: 0 }} />
-            </span>
+          <Link href="/" className="header-logo">
+            <Image
+              src="/logo-adex-store-card.png"
+              alt="AdexCard.ci"
+              width={160}
+              height={38}
+              priority
+              className="header-logo-img"
+            />
           </Link>
 
           {/* ── Desktop nav ── */}
@@ -660,24 +651,13 @@ export function Header() {
           flex-shrink: 0;
           text-decoration: none;
         }
-        .logo-box {
-          position: relative;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          width: 36px; height: 36px;
-          border-radius: 12px;
-          font-size: 14px;
-          font-weight: 900;
-          color: #000;
+        .header-logo-img {
+          height: 34px;
+          width: auto;
           flex-shrink: 0;
         }
-        .logo-text {
-          font-size: 17px;
-          font-weight: 700;
-          letter-spacing: -0.02em;
-          transition: color 0.2s;
-          white-space: nowrap;
+        html.dark .header-logo-img {
+          filter: invert(1);
         }
 
         /* ── Desktop nav ── */
@@ -960,45 +940,9 @@ export function Header() {
         .md-signout-btn:disabled { opacity: 0.5; cursor: wait; }
 
         /* ── Animations ── */
-        @keyframes logoPulse {
-          0%,100% { box-shadow: 0 0 20px var(--cyan-glow); }
-          50% { box-shadow: 0 0 40px var(--cyan-glow), 0 0 80px color-mix(in srgb, var(--violet) 40%, transparent); }
-        }
         @keyframes badgePulse {
           0%,100% { transform: scale(1); }
           50% { transform: scale(1.25); }
-        }
-        @keyframes glitch {
-          0% { transform: translate(0); }
-          20% { transform: translate(-2px,2px); }
-          40% { transform: translate(-2px,-2px); }
-          60% { transform: translate(2px,2px); }
-          80% { transform: translate(2px,-2px); }
-          100% { transform: translate(0); }
-        }
-        @keyframes glitch-clip {
-          0%   { clip-path: inset(50% 0 30% 0); }
-          20%  { clip-path: inset(10% 0 80% 0); }
-          40%  { clip-path: inset(40% 0 40% 0); }
-          60%  { clip-path: inset(80% 0 10% 0); }
-          80%  { clip-path: inset(30% 0 60% 0); }
-          100% { clip-path: inset(50% 0 30% 0); }
-        }
-        .glitch-box:hover .glitch-layer {
-          animation: glitch 0.2s linear infinite;
-          background: var(--cyan);
-          opacity: 0.5;
-          mix-blend-mode: screen;
-        }
-        .glitch-text:hover {
-          animation: glitch 0.3s linear infinite;
-        }
-        .glitch-text:hover .glitch-layer-text {
-          animation: glitch-clip 0.2s linear infinite;
-          background: var(--cyan);
-          color: var(--text);
-          mix-blend-mode: difference;
-          pointer-events: none;
         }
 
         /* ── Tablet: show a compact nav (≥ 640px < 768px) ── */

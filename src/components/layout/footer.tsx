@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { createClient } from "@/lib/supabase/server";
 
 const DEFAULTS = {
@@ -41,22 +42,14 @@ export async function Footer() {
 
           {/* Brand */}
           <div className="md:col-span-1">
-            <Link
-              href="/"
-              className="group inline-flex items-center gap-2 text-xl font-bold transition-colors hover:text-[var(--cyan)]"
-              style={{ color: "var(--text)", fontFamily: "var(--font-display)" }}
-            >
-              <span
-                className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm font-black glitch-box"
-                style={{ background: "linear-gradient(135deg,var(--cyan),var(--violet))", color: "var(--bg)" }}
-              >
-                🎮
-                <div className="glitch-layer absolute inset-0 rounded-lg" />
-              </span>
-              <span className="relative glitch-text">
-                AdexCard<span style={{ color: "var(--cyan)" }}>.ci</span>
-                <span className="glitch-layer-text absolute inset-0" />
-              </span>
+            <Link href="/" className="inline-flex items-center">
+              <Image
+                src="/logo-adex-store-card.png"
+                alt="AdexCard.ci"
+                width={140}
+                height={33}
+                className="footer-logo-img"
+              />
             </Link>
             <p className="mt-4 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
               {settings.description}
@@ -151,42 +144,12 @@ export async function Footer() {
       </div>
     </footer>
     <style>{`
-      @keyframes glitch {
-        0% { transform: translate(0); }
-        20% { transform: translate(-2px, 2px); }
-        40% { transform: translate(-2px, -2px); }
-        60% { transform: translate(2px, 2px); }
-        80% { transform: translate(2px, -2px); }
-        100% { transform: translate(0); }
+      .footer-logo-img {
+        height: 32px;
+        width: auto;
       }
-      @keyframes glitch-clip {
-        0% { clip-path: inset(50% 0 30% 0); }
-        20% { clip-path: inset(10% 0 80% 0); }
-        40% { clip-path: inset(40% 0 40% 0); }
-        60% { clip-path: inset(80% 0 10% 0); }
-        80% { clip-path: inset(30% 0 60% 0); }
-        100% { clip-path: inset(50% 0 30% 0); }
-      }
-      .group:hover .glitch-box .glitch-layer {
-        animation: glitch 0.2s linear infinite;
-        background: var(--cyan);
-        opacity: 0.5;
-        mix-blend-mode: screen;
-      }
-      .group:hover .glitch-text {
-        animation: glitch 0.3s linear infinite;
-      }
-      .group:hover .glitch-text .glitch-layer-text {
-        animation: glitch-clip 0.2s linear infinite;
-        background: var(--cyan);
-        color: var(--text);
-        mix-blend-mode: difference;
-        left: 0;
-        top: 0;
-        width: 100%;
-        height: 100%;
-        position: absolute;
-        pointer-events: none;
+      html.dark .footer-logo-img {
+        filter: invert(1);
       }
     `}</style>
     </>

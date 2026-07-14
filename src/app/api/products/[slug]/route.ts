@@ -15,7 +15,7 @@ export async function GET(_: Request, context: RouteContext) {
       .from("products")
       .select(`
         id,
-        category:category_id(id, slug, name),
+        category:category_id(id, slug, name, usage_guide_steps, region_notice_title, region_notice_body, region_notice_steps),
         amount,
         sell_price,
         buy_price,
@@ -23,6 +23,7 @@ export async function GET(_: Request, context: RouteContext) {
         is_active,
         created_at
       `)
+      .eq("slug", slug)
       .eq("is_active", true)
       .single();
 

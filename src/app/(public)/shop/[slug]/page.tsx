@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { UsageGuide } from "@/components/products/UsageGuide";
 
 interface ProductDetailPageProps {
   params: Promise<{ slug: string }>;
@@ -100,6 +101,23 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
             >
               Acheter maintenant
             </Link>
+          </div>
+
+          <div className="mt-8">
+            <UsageGuide
+              steps={product.category?.usage_guide_steps || []}
+              regionNotice={
+                product.category?.region_notice_title || product.category?.region_notice_body
+                  ? {
+                      title: product.category?.region_notice_title || null,
+                      body: product.category?.region_notice_body || null,
+                      steps: product.category?.region_notice_steps || [],
+                    }
+                  : null
+              }
+              accent="#00ffe0"
+              accentRgb="0,255,224"
+            />
           </div>
         </div>
       </div>

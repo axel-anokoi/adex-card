@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ['https://adex-card.netlify.app', '192.168.1.7'],
+  allowedDevOrigins: ['https://adex-card.netlify.app', 'https://card.adex-store.com', '10.1.10.83'],
   images: {
     remotePatterns: [
       {
