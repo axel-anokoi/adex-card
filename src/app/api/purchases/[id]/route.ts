@@ -1,16 +1,30 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import {
+  PURCHASE_ACCESS_COOKIE,
+  UUID_RE,
+  canAccessPurchase,
+} from "@/lib/purchase-access";
 
-// Public polling endpoint — purchase_id is a random UUID (128-bit secret)
-// Returns status + codes once paid. Safe to expose: UUID is known only to the buyer.
+const NO_STORE = { "Cache-Control": "no-store, private" };
+
+function notFound() {
+  // Same answer for "unknown id" and "no proof of access": no existence oracle.
+  return NextResponse.json({ error: "Not found" }, { status: 404, headers: NO_STORE });
+}
+
+// Polling endpoint for the success page. Knowing the purchase UUID is NOT
+// enough: the caller must be the logged-in owner, or present the guest
+// access cookie set by /api/checkout in the buying browser (S3).
 export async function GET(
-  _req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
 
-  if (!id || !/^[0-9a-f-]{36}$/.test(id)) {
-    return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+  if (!id || !UUID_RE.test(id)) {
+    return NextResponse.json({ error: "Invalid id" }, { status: 400, headers: NO_STORE });
   }
 
   const supabase = createAdminClient();
@@ -21,8 +35,9 @@ export async function GET(
       id,
       status,
       total_amount,
-      customer_email,
-      customer_name,
+      user_id,
+      access_token_hash,
+      created_at,
       purchase_items (
         gift_code:gift_code_id ( code ),
         product:product_id (
@@ -33,17 +48,27 @@ export async function GET(
       )
     `)
     .eq("id", id)
-    .single();
+    .maybeSingle();
 
-    console.log("Purchase lookup:", { id, error, purchase });
+  if (error) {
+    // Never log the row: it contains gift codes.
+    console.error("purchases/[id]: lookup failed", { code: error.code });
+    return NextResponse.json({ error: "Internal error" }, { status: 500, headers: NO_STORE });
+  }
+  // Resolve the session even when the purchase does not exist, so that
+  // "unknown id" and "no proof of access" take the same time (no timing
+  // oracle on the existence of a purchase UUID).
+  const session = await createClient();
+  const { data: { user } } = await session.auth.getUser();
+  const cookieToken = req.cookies.get(PURCHASE_ACCESS_COOKIE)?.value ?? null;
 
-  if (error || !purchase) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!purchase || !canAccessPurchase(purchase, user?.id, cookieToken)) {
+    return notFound();
   }
 
   // Only return codes once the purchase is confirmed paid
   if (purchase.status !== "paid") {
-    return NextResponse.json({ status: purchase.status });
+    return NextResponse.json({ status: purchase.status }, { headers: NO_STORE });
   }
 
   // Supabase returns arrays for nested selects; normalize to single object
@@ -60,11 +85,12 @@ export async function GET(
     };
   });
 
-  return NextResponse.json({
-    status:         purchase.status,
-    total_amount:   purchase.total_amount,
-    customer_email: purchase.customer_email,
-    customer_name:  purchase.customer_name,
-    codes,
-  });
+  return NextResponse.json(
+    {
+      status:       purchase.status,
+      total_amount: purchase.total_amount,
+      codes,
+    },
+    { headers: NO_STORE },
+  );
 }

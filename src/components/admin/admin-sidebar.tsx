@@ -10,17 +10,29 @@ type SidebarItem = {
 };
 
 const sidebarItems: SidebarItem[] = [
-  { id: "dashboard",  label: "Dashboard",   icon: "⚡" },
-  { id: "stats",      label: "Stats",        icon: "📊" },
-  { id: "categorie",  label: "Catégorie",    icon: "🎮" },
-  { id: "produit",    label: "Produit",      icon: "🎁" },
-  { id: "code",       label: "Code",         icon: "🔑" },
-  { id: "client",     label: "Client",       icon: "👥" },
-  { id: "publicite",  label: "Publicité",    icon: "📢" },
-  { id: "paiement",   label: "Paiement",     icon: "💳" },
-  { id: "plateforme", label: "Plateforme",   icon: "🌐" },
-  { id: "profil",     label: "Mon profil",   icon: "👤" },
+  { id: "dashboard",  label: "Dashboard",  icon: "⚡" },
+  { id: "stats",      label: "Stats",       icon: "📊" },
+  { id: "categorie",  label: "Catégorie",   icon: "🎮" },
+  { id: "produit",    label: "Produit",     icon: "🎁" },
+  { id: "code",       label: "Code",        icon: "🔑" },
+  { id: "client",     label: "Client",      icon: "👥" },
+  { id: "publicite",  label: "Publicité",   icon: "📢" },
+  { id: "paiement",   label: "Paiement",    icon: "💳" },
+  { id: "incidents",  label: "Incidents paiement", icon: "🚨" },
+  { id: "remboursements", label: "Remboursements", icon: "↩️" },
+  { id: "plateforme", label: "Plateforme",  icon: "🌐" },
+  { id: "profil",     label: "Mon profil",  icon: "👤" },
 ];
+
+// The admin page uses its own tab ids (TabType); map menu ids to them so the
+// active item is highlighted whichever id the page passes.
+const TAB_ALIASES: Record<string, string> = {
+  dashboard:      "overview",
+  client:         "users",
+  publicite:      "discounts",
+  paiement:       "purchases",
+  remboursements: "refunds",
+};
 
 interface AdminSidebarProps {
   activeTab?: string;
@@ -28,6 +40,8 @@ interface AdminSidebarProps {
   isOpen?: boolean;
   onClose?: () => void;
   onToggle?: () => void;
+  /** Counters shown next to menu items, keyed by item id (e.g. open payment incidents). */
+  badges?: Record<string, number>;
 }
 
 export function AdminSidebar({
@@ -36,6 +50,7 @@ export function AdminSidebar({
   isOpen,
   onClose,
   onToggle,
+  badges,
 }: AdminSidebarProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const { profile } = useAuth();
@@ -96,14 +111,15 @@ export function AdminSidebar({
       <div className="flex-1 overflow-y-auto p-3">
         <nav className="space-y-1">
           {sidebarItems.map((item) => {
-            const isActive =
-              activeTab === item.id ||
-              (item.id === "dashboard" && activeTab === "overview");
+            const isActive = activeTab === item.id || activeTab === TAB_ALIASES[item.id];
+            const badge = badges?.[item.id] ?? 0;
 
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => handleClick(item.id)}
+                aria-current={isActive ? "page" : undefined}
                 className="admin-sidebar-item group flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left transition-all"
                 style={{
                   background: isActive ? "var(--cyan-dim)" : "transparent",
@@ -136,8 +152,18 @@ export function AdminSidebar({
                   style={{ fontFamily: "var(--font-body)", fontSize: "14px" }}
                 >
                   {item.label}
+                  {badge > 0 && <span className="sr-only">{`, ${badge} à traiter`}</span>}
                 </span>
-                {isActive && (
+                {badge > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="relative z-10 ml-auto rounded-full px-2 text-xs font-bold"
+                    style={{ background: "#ef4444", color: "#fff", minWidth: 22, lineHeight: "20px", textAlign: "center" }}
+                  >
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                )}
+                {isActive && badge === 0 && (
                   <span
                     className="relative z-10 ml-auto h-2 w-2 rounded-full"
                     style={{

@@ -17,9 +17,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "No file provided" }, { status: 400 });
     }
 
-    // Validate file type
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    if (!allowedTypes.includes(file.type)) {
+    // Validate file type (the extension is derived from it, never from the
+    // client-supplied file name)
+    const EXTENSIONS: Record<string, string> = {
+      "image/jpeg": "jpg",
+      "image/png":  "png",
+      "image/webp": "webp",
+      "image/gif":  "gif",
+    };
+    if (!Object.prototype.hasOwnProperty.call(EXTENSIONS, file.type)) {
       return NextResponse.json(
         { error: "Invalid file type. Allowed: jpeg, png, webp, gif" },
         { status: 400 }
@@ -35,10 +41,20 @@ export async function POST(request: Request) {
       );
     }
 
-// Generate unique filename using crypto.randomUUID()
-    const extension = file.name.split(".").pop();
+    // L2-07: the bytes must match the declared type (magic numbers), so a
+    // non-image file cannot be stored under an image MIME type.
+    if (!matchesImageSignature(file.type, new Uint8Array(await file.slice(0, 16).arrayBuffer()))) {
+      return NextResponse.json(
+        { error: "File content does not match its type" },
+        { status: 400 }
+      );
+    }
+
+    // Folder: a single safe segment (no "..", no "/"), defaults to uploads
+    const safeFolder = folder && /^[a-z0-9_-]{1,40}$/i.test(folder) ? folder : "uploads";
+    const extension = EXTENSIONS[file.type];
     const uniqueId = crypto.randomUUID();
-    const fileName = `${folder || "uploads"}/${uniqueId}.${extension}`;
+    const fileName = `${safeFolder}/${uniqueId}.${extension}`;
 
     // Convert file to buffer
     const bytes = await file.arrayBuffer();
@@ -53,7 +69,7 @@ export async function POST(request: Request) {
       });
 
     if (error) {
-      console.error("Storage upload error:", error);
+      console.error("Storage upload error:", { name: error.name });
       return NextResponse.json(
         { error: "Failed to upload image" },
         { status: 500 }
@@ -91,14 +107,15 @@ export async function DELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const path = searchParams.get("path");
 
-    if (!path) {
-      return NextResponse.json({ error: "Path is required" }, { status: 400 });
+    // Only paths produced by POST: <folder>/<uuid>.<ext>
+    if (!path || !/^[a-z0-9_-]{1,40}\/[0-9a-f-]{36}\.(jpg|png|webp|gif|jpeg)$/i.test(path)) {
+      return NextResponse.json({ error: "Invalid path" }, { status: 400 });
     }
 
     const { error } = await supabase.storage.from("images").remove([path]);
 
     if (error) {
-      console.error("Storage delete error:", error);
+      console.error("Storage delete error:", { name: error.name });
       return NextResponse.json(
         { error: "Failed to delete image" },
         { status: 500 }
@@ -115,6 +132,26 @@ export async function DELETE(request: Request) {
   }
 }
 
+/** Magic-number check for the 4 accepted image types. */
+function matchesImageSignature(mime: string, b: Uint8Array): boolean {
+  const starts = (sig: number[], offset = 0) =>
+    b.length >= offset + sig.length && sig.every((v, i) => b[offset + i] === v);
+  switch (mime) {
+    case "image/jpeg":
+      return starts([0xff, 0xd8, 0xff]);
+    case "image/png":
+      return starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case "image/gif":
+      // "GIF87a" or "GIF89a"
+      return starts([0x47, 0x49, 0x46, 0x38]) && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61;
+    case "image/webp":
+      // "RIFF" .... "WEBP"
+      return starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8);
+    default:
+      return false;
+  }
+}
+
 async function checkAdmin() {
   const supabase = await createClient();
   const {
@@ -127,9 +164,11 @@ async function checkAdmin() {
 
   const { data: userData } = await supabase
     .from("users")
-    .select("role")
+    .select("role, is_blocked")
     .eq("id", user.id)
     .single();
 
-  return { isAdmin: userData?.role === "admin", user, supabase };
+  // Storage RLS (20261203100500) also requires is_admin(), which excludes
+  // blocked admins: same rule here for a clear 403.
+  return { isAdmin: userData?.role === "admin" && userData?.is_blocked === false, user, supabase };
 }

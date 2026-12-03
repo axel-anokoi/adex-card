@@ -1,5 +1,7 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { getActiveAdminId } from "@/lib/admin-auth";
+import { maskGiftCodesDeep } from "@/lib/gift-code-mask";
 
 async function checkAdmin() {
   const supabase = await createClient();
@@ -11,13 +13,9 @@ async function checkAdmin() {
     return { isAdmin: false, user: null, supabase };
   }
 
-  const { data: userData } = await supabase
-    .from("users")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  return { isAdmin: userData?.role === "admin", user, supabase };
+  // Active admins only (role = admin and not blocked)
+  const adminId = await getActiveAdminId();
+  return { isAdmin: adminId === user.id, user, supabase };
 }
 
 // GET: List all purchases with full buyer + product details
@@ -84,7 +82,8 @@ export async function GET(request: Request) {
     const { data, error } = await query;
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("Admin purchases list error", { code: error.code });
+      return NextResponse.json({ error: "Erreur interne" }, { status: 500 });
     }
 
     // Use stored cost/profit; fall back to item-level calculation for legacy rows
@@ -101,11 +100,12 @@ export async function GET(request: Request) {
         profit = purchase.total_amount - totalBuyCost;
       }
 
-      return {
+      // L3-04: codes masked in listings
+      return maskGiftCodesDeep({
         ...purchase,
         total_buy_cost: totalBuyCost,
         profit,
-      };
+      });
     });
 
     return NextResponse.json({ data: enriched });
