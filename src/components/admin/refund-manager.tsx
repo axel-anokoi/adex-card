@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { AdminActionResult } from "./admin-api-error";
 
 interface RefundRequest {
   id: string;
@@ -16,10 +17,12 @@ interface RefundRequest {
 
 interface RefundManagerProps {
   refunds: RefundRequest[];
-  onApprove: (id: string) => void;
-  onReject: (id: string, note: string) => void;
-  onProcess: (id: string) => void;
+  onApprove: (id: string) => Promise<AdminActionResult>;
+  onReject: (id: string, note: string) => Promise<AdminActionResult>;
+  onProcess: (id: string) => Promise<AdminActionResult>;
 }
+
+type Feedback = { tone: "success" | "error"; text: string };
 
 const statusConfig: Record<string, { label: string; bg: string; color: string }> = {
   pending:   { label: "En attente", bg: "rgba(245,158,11,0.15)",  color: "#f59e0b" },
@@ -44,24 +47,59 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
   const [selectedRefund, setSelectedRefund] = useState<string | null>(null);
   const [adminNote, setAdminNote] = useState("");
   const [filter, setFilter] = useState("pending");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
+  const [noteError, setNoteError] = useState<string | null>(null);
 
   const filteredRefunds = refunds.filter((r) => filter === "all" || r.status === filter);
 
-  const handleApprove = (id: string) => {
-    onApprove(id);
-    setSelectedRefund(null);
-    setAdminNote("");
+  // Only a 2xx from the API counts as success; the error message comes from admin-api-error.
+  const run = async (
+    id: string,
+    action: () => Promise<AdminActionResult>,
+    success: string | ((result: AdminActionResult) => string),
+  ) => {
+    setBusy(id);
+    setFeedback((prev) => { const n = { ...prev }; delete n[id]; return n; });
+    const result = await action();
+    setBusy(null);
+    if (result.ok) {
+      setSelectedRefund(null);
+      setAdminNote("");
+      setNoteError(null);
+    }
+    setFeedback((prev) => ({
+      ...prev,
+      [id]: result.ok
+        ? { tone: "success", text: typeof success === "string" ? success : success(result) }
+        : { tone: "error", text: result.message },
+    }));
   };
+
+  const handleApprove = (id: string) => run(id, () => onApprove(id), "Demande approuvée.");
 
   const handleReject = (id: string) => {
     if (!adminNote.trim()) {
-      alert("Veuillez ajouter une note pour le rejet");
+      setNoteError("Ajoutez une note pour expliquer le rejet au client.");
       return;
     }
-    onReject(id, adminNote);
-    setSelectedRefund(null);
-    setAdminNote("");
+    setNoteError(null);
+    return run(id, () => onReject(id, adminNote.trim()), "Demande rejetée.");
   };
+
+  // The route records the refund (order -> refunded, codes released); the money
+  // itself is returned outside the app (GeniusPay / mobile money).
+  const handleProcess = (id: string) =>
+    run(id, () => onProcess(id), (result) => {
+      const data = result.body?.data as { released_codes?: unknown } | undefined;
+      const released = Number(data?.released_codes);
+      const codes = Number.isFinite(released)
+        ? released === 0
+          ? "aucun code à remettre en stock"
+          : `${released} code${released > 1 ? "s" : ""} remis en stock`
+        : "codes remis en stock";
+      return `Remboursement enregistré : commande passée en « Remboursé », ${codes}. Pensez à rendre l'argent au client chez GeniusPay ou par mobile money.`;
+    });
 
   return (
     <div>
@@ -72,6 +110,8 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
           return (
             <button
               key={status}
+              type="button"
+              aria-pressed={isActive}
               onClick={() => setFilter(status)}
               className="rounded-lg px-3 py-1.5 text-sm font-medium transition-all"
               style={{
@@ -156,7 +196,9 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
                   <div className="flex gap-2">
                     {refund.status === "pending" && (
                       <button
-                        onClick={() => setSelectedRefund(refund.id)}
+                        type="button"
+                        aria-expanded={selectedRefund === refund.id}
+                        onClick={() => { setSelectedRefund(refund.id); setNoteError(null); }}
                         className="rounded-lg px-3 py-1.5 text-sm font-medium transition-all"
                         style={{
                           background: "rgba(245,158,11,0.12)",
@@ -169,35 +211,66 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
                     )}
                     {refund.status === "approved" && (
                       <button
-                        onClick={() => onProcess(refund.id)}
+                        type="button"
+                        onClick={() => void handleProcess(refund.id)}
+                        disabled={busy === refund.id}
+                        aria-busy={busy === refund.id}
                         className="rounded-lg px-3 py-1.5 text-sm font-medium transition-all"
                         style={{
                           background: "rgba(16,185,129,0.12)",
                           color: "#10b981",
                           border: "1px solid rgba(16,185,129,0.25)",
+                          opacity: busy === refund.id ? 0.6 : 1,
+                          cursor: busy === refund.id ? "not-allowed" : "pointer",
                         }}
                       >
-                        Procéder au remboursement
+                        {busy === refund.id ? "Remboursement…" : "Procéder au remboursement"}
                       </button>
                     )}
                   </div>
                 </div>
+
+                {feedback[refund.id] && (
+                  <p
+                    role={feedback[refund.id].tone === "error" ? "alert" : "status"}
+                    className="mt-3 rounded-lg px-3 py-2 text-xs font-semibold"
+                    style={{
+                      background: feedback[refund.id].tone === "error" ? "rgba(239,68,68,0.1)" : "rgba(16,185,129,0.1)",
+                      color: feedback[refund.id].tone === "error" ? "#ef4444" : "#10b981",
+                    }}
+                  >
+                    {feedback[refund.id].text}
+                  </p>
+                )}
 
                 {selectedRefund === refund.id && (
                   <div
                     className="mt-4 pt-4"
                     style={{ borderTop: "1px solid var(--border)" }}
                   >
+                    <label htmlFor={`refund-note-${refund.id}`} className="mb-1 block text-xs font-semibold" style={{ color: "var(--text)" }}>
+                      Note administrative (obligatoire pour un rejet)
+                    </label>
                     <textarea
+                      id={`refund-note-${refund.id}`}
                       value={adminNote}
                       onChange={(e) => setAdminNote(e.target.value)}
-                      placeholder="Note administrative (requis pour le rejet)"
+                      aria-invalid={noteError ? true : undefined}
+                      aria-describedby={noteError ? `refund-note-error-${refund.id}` : undefined}
                       style={{ ...inputStyle, resize: "vertical" }}
                       rows={2}
                     />
+                    {noteError && (
+                      <p id={`refund-note-error-${refund.id}`} role="alert" className="mt-1 text-xs" style={{ color: "#ef4444" }}>
+                        {noteError}
+                      </p>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-2">
                       <button
-                        onClick={() => handleApprove(refund.id)}
+                        type="button"
+                        disabled={busy === refund.id}
+                        aria-busy={busy === refund.id}
+                        onClick={() => void handleApprove(refund.id)}
                         className="rounded-lg px-4 py-2 text-sm font-semibold transition-all"
                         style={{ background: "#059669", color: "white", border: "none" }}
                         onMouseEnter={(e) => (e.currentTarget.style.background = "#047857")}
@@ -206,7 +279,9 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
                         Approuver
                       </button>
                       <button
-                        onClick={() => handleReject(refund.id)}
+                        type="button"
+                        disabled={busy === refund.id}
+                        onClick={() => void handleReject(refund.id)}
                         className="rounded-lg px-4 py-2 text-sm font-semibold transition-all"
                         style={{ background: "#dc2626", color: "white", border: "none" }}
                         onMouseEnter={(e) => (e.currentTarget.style.background = "#b91c1c")}
@@ -215,7 +290,9 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
                         Rejeter
                       </button>
                       <button
-                        onClick={() => { setSelectedRefund(null); setAdminNote(""); }}
+                        type="button"
+                        disabled={busy === refund.id}
+                        onClick={() => { setSelectedRefund(null); setAdminNote(""); setNoteError(null); }}
                         className="rounded-lg px-4 py-2 text-sm font-medium transition-all"
                         style={{
                           border: "1px solid var(--border)",

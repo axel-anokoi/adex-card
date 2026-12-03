@@ -1,5 +1,7 @@
 "use client";
 
+import { PURCHASE_STATUS_STYLES } from "./purchase-status";
+
 interface Activity {
   event_type: string;
   event_id: string;
@@ -20,10 +22,11 @@ const eventTypeConfig: Record<string, { label: string; bg: string; color: string
   new_user:        { label: "Nouveau client", bg: "rgba(139,92,246,0.15)",  color: "#8b5cf6" },
 };
 
+// Purchase statuses come from the shared admin config; refund / user events keep their own.
 const statusConfig: Record<string, { label: string; color: string }> = {
-  paid:       { label: "Payé",       color: "#10b981" },
-  pending:    { label: "En attente", color: "#f59e0b" },
-  refunded:   { label: "Remboursé",  color: "var(--text-muted)" },
+  ...Object.fromEntries(
+    Object.entries(PURCHASE_STATUS_STYLES).map(([key, s]) => [key, { label: s.label, color: s.color }]),
+  ),
   approved:   { label: "Approuvé",   color: "var(--cyan)" },
   rejected:   { label: "Rejeté",     color: "#ef4444" },
   registered: { label: "Inscription", color: "#8b5cf6" },

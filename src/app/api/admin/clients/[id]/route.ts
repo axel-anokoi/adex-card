@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { z } from "zod";
+import { getActiveAdminId } from "@/lib/admin-auth";
+import { maskGiftCodesDeep } from "@/lib/gift-code-mask";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -10,8 +12,8 @@ async function checkAdmin() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { isAdmin: false, supabase };
-  const { data: userData } = await supabase.from("users").select("role").eq("id", user.id).single();
-  return { isAdmin: userData?.role === "admin", supabase };
+  // Active admins only (role = admin and not blocked)
+  return { isAdmin: (await getActiveAdminId()) === user.id, supabase };
 }
 
 export async function GET(_: Request, context: RouteContext) {
@@ -49,7 +51,8 @@ export async function GET(_: Request, context: RouteContext) {
     const items = (p.purchase_items ?? []) as Array<{ unit_cost?: number; quantity: number; product?: { buy_price?: number } | null }>;
     const totalBuyCost = p.total_cost ?? items.reduce((s, i) => s + (i.unit_cost ?? 0) * i.quantity, 0);
     const profit = p.total_profit ?? p.total_amount - totalBuyCost;
-    return { ...p, total_buy_cost: totalBuyCost, profit };
+    // L3-04: codes masked
+    return maskGiftCodesDeep({ ...p, total_buy_cost: totalBuyCost, profit });
   });
 
   const paidPurchases = purchases.filter((p) => p.status === "paid");
@@ -90,7 +93,10 @@ export async function PUT(request: Request, context: RouteContext) {
     .select()
     .single();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("Admin client update error", { code: error.code });
+    return NextResponse.json({ error: "Erreur interne" }, { status: 500 });
+  }
 
   return NextResponse.json({ data });
 }

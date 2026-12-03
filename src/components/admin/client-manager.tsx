@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Pagination } from "./pagination";
+import { getPurchaseStatusStyle } from "./purchase-status";
+import { RevealCodes } from "./reveal-codes";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,13 +49,6 @@ interface ClientDetail extends Client {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const STATUS_STYLES: Record<string, { label: string; bg: string; color: string }> = {
-  paid:                  { label: "Payé",       bg: "rgba(16,185,129,0.12)",  color: "#10b981" },
-  pending:               { label: "En attente", bg: "rgba(245,158,11,0.12)",  color: "#f59e0b" },
-  pending_manual_review: { label: "En revue",   bg: "rgba(99,102,241,0.12)",  color: "#6366f1" },
-  failed:                { label: "Échoué",     bg: "rgba(239,68,68,0.12)",   color: "#ef4444" },
-  refunded:              { label: "Remboursé",  bg: "rgba(107,114,128,0.12)", color: "#9ca3af" },
-};
 
 const PAYMENT_LABELS: Record<string, { label: string; icon: string }> = {
   card:  { label: "Carte",      icon: "💳" },
@@ -321,7 +316,7 @@ function ClientModal({
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {detail.purchases.map((order) => {
-                      const st = STATUS_STYLES[order.status] ?? { label: order.status, bg: "rgba(255,255,255,0.05)", color: "var(--text-muted)" };
+                      const st = getPurchaseStatusStyle(order.status);
                       const pm = order.payment_method ? (PAYMENT_LABELS[order.payment_method] ?? { label: order.payment_method, icon: "💰" }) : null;
                       const isOpen = expandedOrder === order.id;
                       const isPaid = order.status === "paid";
@@ -368,7 +363,7 @@ function ClientModal({
                                       </div>
                                       {isPaid && item.gift_code?.code ? (
                                         <div style={{ flex: 1, minWidth: 110 }}>
-                                          <p style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 2 }}>Code</p>
+                                          <p style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: 2 }}>Code (masqué)</p>
                                           <p style={{ fontSize: 13, fontFamily: "monospace", fontWeight: 700, color: "var(--cyan)", letterSpacing: "0.04em" }}>{item.gift_code.code}</p>
                                         </div>
                                       ) : !isPaid ? (
@@ -378,6 +373,7 @@ function ClientModal({
                                     </div>
                                   );
                                 })}
+                                {isPaid && <RevealCodes purchaseId={order.id} compact />}
                               </div>
                             </div>
                           )}

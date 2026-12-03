@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPurchaseConfirmationEmail } from "@/app/api/checkout/route";
+import { checkGeniusPayTransaction, fetchGeniusPayTransaction } from "@/lib/payments/geniuspay";
+import { getActiveAdminId } from "@/lib/admin-auth";
+import { UUID_RE } from "@/lib/purchase-access";
+import { maskGiftCodesDeep } from "@/lib/gift-code-mask";
 
 interface PurchaseResult {
   purchase_id: string;
@@ -11,12 +14,10 @@ interface PurchaseResult {
   codes: Array<{ code: string; product_name: string; unit_price: number }>;
 }
 
+// Active admins only (role = admin AND not blocked): a blocked admin must
+// not list payments (codes, customer data) nor force a delivery.
 async function checkAdmin() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return false;
-  const { data } = await supabase.from("users").select("role").eq("id", user.id).single();
-  return data?.role === "admin";
+  return (await getActiveAdminId()) !== null;
 }
 
 export async function GET(request: Request) {
@@ -53,7 +54,7 @@ export async function GET(request: Request) {
     const data = await res.json();
 
     if (!res.ok || !data.success) {
-      console.error("GeniusPay payments list error:", data);
+      console.error("GeniusPay payments list error", { status: res.status });
       return NextResponse.json(
         { error: data.error?.message || "Erreur GeniusPay" },
         { status: res.status },
@@ -89,14 +90,15 @@ export async function GET(request: Request) {
         .in("id", purchaseIds);
 
       if (error) {
-        console.error("GeniusPay payments Supabase enrich error:", error);
+        console.error("GeniusPay payments Supabase enrich error", { code: error.code });
       } else if (purchases) {
         purchaseMap = Object.fromEntries(
           purchases.map((p) => {
             const items = (p.purchase_items ?? []) as Array<{ unit_cost?: number | null; quantity: number }>;
             const total_buy_cost = items.reduce((s, i) => s + (i.unit_cost ?? 0) * i.quantity, 0);
             const profit = p.total_amount - total_buy_cost;
-            return [p.id, { ...p, total_buy_cost, profit }];
+            // L3-04: codes masked; full code via POST /api/admin/purchases/[id]/codes/reveal
+            return [p.id, maskGiftCodesDeep({ ...p, total_buy_cost, profit })];
           }),
         );
       }
@@ -125,33 +127,78 @@ export async function PATCH(request: Request) {
 
     const { action, purchase_id, geniuspay_reference } = await request.json();
 
-    if (!purchase_id) {
-      return NextResponse.json({ error: "purchase_id manquant" }, { status: 400 });
+    if (typeof purchase_id !== "string" || !UUID_RE.test(purchase_id)) {
+      return NextResponse.json({ error: "purchase_id manquant ou invalide" }, { status: 400 });
     }
 
     const supabase = createAdminClient();
 
     // Force-deliver codes when GeniusPay confirmed success but webhook was missed
     if (action === "finalize") {
-      if (!geniuspay_reference) {
+      if (typeof geniuspay_reference !== "string" || !geniuspay_reference) {
         return NextResponse.json({ error: "geniuspay_reference manquant" }, { status: 400 });
+      }
+
+      // Even for an admin, codes are only released for a payment GeniusPay
+      // confirms as completed and that matches this purchase.
+      const { data: purchase } = await supabase
+        .from("purchases")
+        .select("id, status, total_amount, geniuspay_reference")
+        .eq("id", purchase_id)
+        .maybeSingle();
+      if (!purchase) {
+        return NextResponse.json({ error: "Commande introuvable" }, { status: 404 });
+      }
+
+      const tx = await fetchGeniusPayTransaction(geniuspay_reference);
+      if (!tx || tx.status !== "completed") {
+        return NextResponse.json(
+          { error: "Paiement non confirmé par GeniusPay" },
+          { status: 409 },
+        );
+      }
+      const check = checkGeniusPayTransaction(tx, purchase, geniuspay_reference);
+      if (!check.ok) {
+        console.warn("Force finalize refused", { purchase_id, reason: check.reason });
+        return NextResponse.json(
+          { error: `Paiement incohérent avec la commande (${check.reason})` },
+          { status: 409 },
+        );
       }
 
       const { data: finalized, error } = await supabase.rpc("finalize_purchase", {
         p_purchase_id:         purchase_id,
         p_geniuspay_reference: geniuspay_reference,
+        // L2-04: explicit admin decision — delivers even if an admin had set
+        // the order to failed / pending_manual_review (never "refunded").
+        p_admin_decision:      true,
       });
 
       if (error) {
-        console.error("Force finalize error:", error, { purchase_id, geniuspay_reference });
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        console.error("Force finalize error:", { code: error.code, purchase_id });
+        if (error.message?.includes("purchase_not_pending")) {
+          return NextResponse.json({ error: "Commande déjà payée ou remboursée." }, { status: 409 });
+        }
+        return NextResponse.json({ error: "Erreur lors de la finalisation" }, { status: 500 });
       }
 
-      const result = finalized as PurchaseResult;
-      if (result?.customer_email) {
-        sendPurchaseConfirmationEmail(result.customer_email, result).catch((e) =>
-          console.error("Force finalize email failed:", e),
+      const result = finalized as PurchaseResult & { status?: string; missing_codes?: number };
+      if (result?.status === "pending_manual_review") {
+        return NextResponse.json(
+          {
+            error: `Stock insuffisant : ${result.missing_codes ?? "?"} code(s) manquant(s). Réapprovisionnez le produit puis relancez « Finaliser », ou remboursez le client.`,
+            status: "pending_manual_review",
+          },
+          { status: 409 },
         );
+      }
+      if (result?.customer_email) {
+        // Awaited (F-14): a fire-and-forget promise can be dropped on serverless
+        try {
+          await sendPurchaseConfirmationEmail(result.customer_email, result);
+        } catch {
+          console.error("Force finalize email failed", { purchase_id });
+        }
       }
 
       return NextResponse.json({ success: true });
@@ -161,8 +208,8 @@ export async function PATCH(request: Request) {
     if (action === "cancel") {
       const { error } = await supabase.rpc("cancel_purchase", { p_purchase_id: purchase_id });
       if (error) {
-        console.error("Force cancel error:", error, { purchase_id });
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        console.error("Force cancel error", { code: error.code, purchase_id });
+        return NextResponse.json({ error: "Erreur lors de l'annulation" }, { status: 500 });
       }
       return NextResponse.json({ success: true });
     }

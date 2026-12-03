@@ -4,6 +4,13 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendMail } from "@/lib/mail";
 import crypto from "crypto";
+import { GENIUSPAY_BASE_URL } from "@/lib/payments/geniuspay";
+import { RATE_LIMITS, getClientIp, hitRateLimit, hitRateLimits } from "@/lib/rate-limit";
+import {
+  createPurchaseAccessToken,
+  escapeHtml,
+  setPurchaseAccessCookie,
+} from "@/lib/purchase-access";
 
 const checkoutSchema = z.object({
   items: z
@@ -12,16 +19,26 @@ const checkoutSchema = z.object({
         id: z.string().min(1),
         name: z.string().min(1),
         eur: z.number().positive(),
-        quantity: z.number().int().positive(),
+        // Sanity bound only: the real per-order / per-account limits are
+        // enforced (and configurable) in checkout_reserve_codes (S5).
+        quantity: z.number().int().positive().max(100),
         cat: z.string().optional(),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(100),
   paymentMethod: z.string().optional().default("geniuspay"),
   customer: z.object({
     fullName: z.string().min(1),
     phone: z.string().min(1),
-    email: z.string().email().optional().or(z.literal("")),
+    // Normalized: the same mailbox must map to one account and one rate-limit bucket
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.string().email().max(254))
+      .optional()
+      .or(z.literal("")),
   }),
   createAccountConsent: z.boolean().optional(),
   promo: z
@@ -29,6 +46,23 @@ const checkoutSchema = z.object({
     .nullable()
     .optional(),
 });
+
+// GeniusPay methods. Valid API methods: wave, pawapay, paystack, orange_money, mtn_money, card
+const GENIUSPAY_METHOD_MAP: Record<string, string | null> = {
+  geniuspay:    null,          // auto: GeniusPay hosted checkout, user picks
+  wave:         "wave",
+  moov:         "pawapay",     // Moov Money via PawaPay aggregator
+  orange_money: "orange_money",
+  mtn_money:    "mtn_money",
+  djamo:        null,
+};
+
+// Only methods backed by a payment provider that confirms the payment
+// server-side (Stripe webhook, GeniusPay webhook/API). No "finalize now" path.
+function isSupportedPaymentMethod(method: string): boolean {
+  if (method === "card") return Boolean(process.env.STRIPE_SECRET_KEY);
+  return Object.prototype.hasOwnProperty.call(GENIUSPAY_METHOD_MAP, method);
+}
 
 interface PurchaseResult {
   purchase_id: string;
@@ -53,8 +87,18 @@ export async function POST(request: Request) {
     }
 
     const { items, paymentMethod, customer, promo, createAccountConsent } = parsed.data;
+
+    if (!isSupportedPaymentMethod(paymentMethod)) {
+      return NextResponse.json(
+        { error: "Moyen de paiement non disponible" },
+        { status: 400 },
+      );
+    }
+
+    // Session client: identifies the caller only. Every DB write and payment RPC
+    // goes through the service-role client (the RPCs are restricted to service_role).
     const supabase = await createClient();
-    let checkoutClient = supabase;
+    const checkoutClient = createAdminClient();
     let implicitAccountCreated = false;
     let activationLink: string | null = null;
 
@@ -63,6 +107,26 @@ export async function POST(request: Request) {
     // Authentication required — sold_to_user_id NOT NULL constraint on gift_codes
     const { data: { user } } = await supabase.auth.getUser();
     let checkoutUserId = user?.id;
+
+    // S5-02: per-account limits (checkout_reserve_codes) are bypassable with
+    // new guest accounts, so also limit per client IP and per email.
+    const clientIp = getClientIp(request.headers);
+    const limited = await hitRateLimits([
+      { scope: "checkout:ip",    identifier: clientIp,                                rule: RATE_LIMITS.checkoutPerIp },
+      // Logged-in: per account (customer.email is client-supplied and could
+      // be varied to dodge the limit, or set to a victim's address to lock it)
+      user
+        ? { scope: "checkout:user",  identifier: user.id,                        rule: RATE_LIMITS.checkoutPerEmail }
+        : { scope: "checkout:email", identifier: customer.email || null,         rule: RATE_LIMITS.checkoutPerEmail },
+    ]);
+    if (limited !== "allowed") {
+      return NextResponse.json(
+        { error: limited === "limited"
+            ? "Trop de tentatives de commande. Réessayez dans quelques minutes."
+            : "Service momentanément indisponible, réessayez." },
+        { status: limited === "limited" ? 429 : 503 },
+      );
+    }
 
     if (!checkoutUserId) {
       
@@ -80,27 +144,36 @@ export async function POST(request: Request) {
         );
       }
 
-      checkoutClient = createAdminClient();
 
-      
-
-      const { data: existingProfile, error: existingProfileError } = await checkoutClient
-        .from("users")
-        .select("id")
-        .eq("email", customer.email)
-        .maybeSingle();
+      // Look the account up in auth.users (source of truth, case-insensitive),
+      // not in public.users.email (client-editable before 20261203100400, R-01).
+      const { data: existingUserId, error: existingProfileError } = await checkoutClient.rpc(
+        "find_auth_user_id_by_email",
+        { p_email: customer.email },
+      );
 
       if (existingProfileError) {
-        console.error("Implicit account lookup error:", existingProfileError);
+        console.error("Implicit account lookup error:", { code: existingProfileError.code });
         return NextResponse.json(
           { error: "Erreur lors de la vérification du compte client" },
           { status: 500 },
         );
       }
 
-      if (existingProfile) {
-        checkoutUserId = existingProfile.id;
+      if (existingUserId) {
+        checkoutUserId = existingUserId as string;
       } else {
+        // Account creation is the cheapest way around per-account limits
+        const accountLimit = await hitRateLimit("guest_account:ip", clientIp, RATE_LIMITS.guestAccountPerIp);
+        if (accountLimit !== "allowed") {
+          return NextResponse.json(
+            { error: accountLimit === "limited"
+                ? "Trop de comptes créés depuis cette connexion. Réessayez plus tard ou connectez-vous."
+                : "Service momentanément indisponible, réessayez." },
+            { status: accountLimit === "limited" ? 429 : 503 },
+          );
+        }
+
         const nameParts = customer.fullName.trim().split(/\s+/);
         const nom = nameParts.slice(-1).join(" ");
         const prenoms = nameParts.slice(0, -1).join(" ") || customer.fullName.trim();
@@ -146,6 +219,13 @@ export async function POST(request: Request) {
       }
     }
 
+    // 0. Release expired reservations first, so that stock blocked by
+    //    abandoned checkouts is available again even without pg_cron (S5).
+    const { error: purgeError } = await checkoutClient.rpc("purge_expired_reservations");
+    if (purgeError) {
+      console.error("purge_expired_reservations error:", { code: purgeError.code });
+    }
+
     // 1. Validate stock and fetch pricing from DB
     const productIds = items.map((item) => item.id);
     const { data: products, error: prodError } = await checkoutClient
@@ -187,7 +267,39 @@ export async function POST(request: Request) {
       totalSale += product.sell_price * item.quantity;
       totalCost += product.buy_price * item.quantity;
     }
-    const finalAmount = totalSale - (promo?.discount ?? 0);
+    // Promo: never trust the client-supplied discount — recompute it server-side.
+    let discountAmount = 0;
+    let discountCodeId: string | null = null;
+    if (promo?.code) {
+      const { data: discountRows, error: discountError } = await checkoutClient.rpc(
+        "validate_discount_code",
+        {
+          p_code:         promo.code,
+          p_user_id:      checkoutUserId,
+          p_order_amount: totalSale,
+          p_product_id:   null,
+          p_category_id:  null,
+        },
+      );
+      const discount = (discountRows as Array<{
+        discount_code_id: string | null;
+        computed_discount: number | null;
+        is_valid: boolean;
+        rejection_reason: string | null;
+      }> | null)?.[0];
+
+      if (discountError || !discount?.is_valid) {
+        if (discountError) console.error("validate_discount_code error:", discountError);
+        return NextResponse.json(
+          { error: discount?.rejection_reason ?? "Code promo invalide" },
+          { status: 400 },
+        );
+      }
+      discountAmount = Math.min(Math.max(Number(discount.computed_discount ?? 0), 0), totalSale);
+      discountCodeId = discount.discount_code_id;
+    }
+
+    const finalAmount = totalSale - discountAmount;
     const totalProfit = finalAmount - totalCost;
 
     // 3. Atomic reservation — SELECT FOR UPDATE SKIP LOCKED inside the RPC.
@@ -233,6 +345,18 @@ export async function POST(request: Request) {
           { status: 429 },
         );
       }
+      if (msg.includes("reservation_quota_exceeded")) {
+        return NextResponse.json(
+          { error: "Vous avez déjà trop de codes réservés en attente de paiement. Finalisez ou attendez l'expiration de vos commandes en cours." },
+          { status: 429 },
+        );
+      }
+      if (msg.includes("quantity_limit_exceeded") || msg.includes("invalid_items")) {
+        return NextResponse.json(
+          { error: "Quantité trop élevée pour une seule commande. Réduisez le nombre de codes et réessayez." },
+          { status: 400 },
+        );
+      }
       console.error("checkout_reserve_codes error:", rpcError);
       return NextResponse.json(
         { error: "Erreur lors de la réservation" },
@@ -245,12 +369,31 @@ export async function POST(request: Request) {
     const expiresAt       = rpcResult.expires_at;
     const reservationMins = rpcResult.reservation_duration_min ?? 32;
 
-    // Store activation link so webhook handlers can send the email after payment confirmation
+    // Guest proof of access to /api/purchases/[id] (S3): random token in an
+    // httpOnly cookie for this browser, only its SHA-256 stored in the DB.
+    const access = createPurchaseAccessToken();
+    const purchaseUpdate: Record<string, unknown> = { access_token_hash: access.hash };
+    // Activation link: webhook handlers send the email after payment confirmation
     if (implicitAccountCreated && activationLink) {
-      await checkoutClient
-        .from("purchases")
-        .update({ activation_link: activationLink })
-        .eq("id", purchaseId);
+      purchaseUpdate.activation_link = activationLink;
+    }
+    if (discountCodeId) {
+      purchaseUpdate.discount_code_id = discountCodeId;
+      purchaseUpdate.discount_amount = discountAmount;
+    }
+    const { error: purchaseUpdateError } = await checkoutClient
+      .from("purchases")
+      .update(purchaseUpdate)
+      .eq("id", purchaseId);
+    if (purchaseUpdateError) {
+      // Without the update the discount would be lost and the success page
+      // could not show the codes: release the reservation instead.
+      console.error("Checkout purchase update error:", { code: purchaseUpdateError.code });
+      await checkoutClient.rpc("cancel_purchase", { p_purchase_id: purchaseId });
+      return NextResponse.json(
+        { error: "Erreur lors de la création de la commande" },
+        { status: 500 },
+      );
     }
 
     // 4a. Stripe card payment — webhook will finalize once paid
@@ -266,7 +409,7 @@ export async function POST(request: Request) {
           price_data: {
             currency:     "eur",
             product_data: { name: item.name },
-            unit_amount:  Math.round(item.eur * 100),
+            unit_amount:  Math.round(productMap.get(item.id)!.sell_price * 100),
           },
           quantity: item.quantity,
         })),
@@ -280,26 +423,18 @@ export async function POST(request: Request) {
         .update({ stripe_session_id: session.id })
         .eq("id", purchaseId);
 
-      return NextResponse.json({ data: { url: session.url, id: session.id, purchase_id: purchaseId, expires_at: expiresAt, reservation_duration_min: reservationMins } });
+      const stripeResponse = NextResponse.json({ data: { url: session.url, id: session.id, purchase_id: purchaseId, expires_at: expiresAt, reservation_duration_min: reservationMins } });
+      setPurchaseAccessCookie(stripeResponse, purchaseId, access.token);
+      return stripeResponse;
     }
 
     // 4b. GeniusPay — auto or specific method
-    const GENIUSPAY_BASE_URL = "https://pay.genius.ci/api/v1/merchant";
-    // Valid methods per API docs: wave, pawapay, paystack, orange_money, mtn_money, card
-    const GENIUSPAY_METHOD_MAP: Record<string, string | null> = {
-      geniuspay:    null,          // auto: GeniusPay hosted checkout, user picks
-      wave:         "wave",
-      moov:         "pawapay",     // Moov Money via PawaPay aggregator
-      orange_money: "orange_money",
-      mtn_money:    "mtn_money",
-      djamo:        null,
-    };
-
-    if (paymentMethod in GENIUSPAY_METHOD_MAP) {
+    if (Object.prototype.hasOwnProperty.call(GENIUSPAY_METHOD_MAP, paymentMethod)) {
       const publicKey  = process.env.GENIUSPAY_PUBLIC_KEY;
       const secretKey  = process.env.GENIUSPAY_SECRET_KEY;
 
       if (!publicKey || !secretKey) {
+        await checkoutClient.rpc("cancel_purchase", { p_purchase_id: purchaseId });
         return NextResponse.json(
           { error: "Paiement mobile indisponible pour le moment" },
           { status: 503 },
@@ -307,6 +442,7 @@ export async function POST(request: Request) {
       }
 
       if (Math.round(finalAmount) < 200) {
+        await checkoutClient.rpc("cancel_purchase", { p_purchase_id: purchaseId });
         return NextResponse.json(
           { error: "Le montant minimum de commande est de 200 FCFA" },
           { status: 400 },
@@ -347,7 +483,7 @@ export async function POST(request: Request) {
       if (!gpContentType.includes("application/json")) {
         const raw = await gpRes.text();
         console.error("GeniusPay non-JSON response:", gpRes.status, raw.slice(0, 200));
-        await checkoutClient.from("purchases").update({ status: "failed" }).eq("id", purchaseId);
+        await checkoutClient.rpc("cancel_purchase", { p_purchase_id: purchaseId });
         return NextResponse.json(
           { error: "Service de paiement indisponible, veuillez réessayer" },
           { status: 502 },
@@ -357,7 +493,7 @@ export async function POST(request: Request) {
 
       if (!gpData.success) {
         console.error("GeniusPay error:", gpData);
-        await checkoutClient.from("purchases").update({ status: "failed" }).eq("id", purchaseId);
+        await checkoutClient.rpc("cancel_purchase", { p_purchase_id: purchaseId });
         return NextResponse.json(
           { error: gpData.error?.message || "Erreur lors de la création du paiement" },
           { status: 400 },
@@ -371,48 +507,22 @@ export async function POST(request: Request) {
         .update({ geniuspay_reference: gpTx.reference })
         .eq("id", purchaseId);
 
-      return NextResponse.json({ data: { url: gpTx.checkout_url || gpTx.payment_url, purchase_id: purchaseId, expires_at: expiresAt, reservation_duration_min: reservationMins } });
+      const gpResponse = NextResponse.json({ data: { url: gpTx.checkout_url || gpTx.payment_url, purchase_id: purchaseId, expires_at: expiresAt, reservation_duration_min: reservationMins } });
+      setPurchaseAccessCookie(gpResponse, purchaseId, access.token);
+      return gpResponse;
     }
 
-    // 4c. Local payment fallback — finalize immediately (legacy / unknown methods)
-    const { data: finalized, error: finalizeError } = await checkoutClient.rpc(
-      "finalize_purchase",
-      { p_purchase_id: purchaseId, p_stripe_session_id: null },
+    // Unreachable: payment method validated above. Never finalize without a
+    // provider-confirmed payment — release the reservation instead.
+    await checkoutClient.rpc("cancel_purchase", { p_purchase_id: purchaseId });
+    return NextResponse.json(
+      { error: "Moyen de paiement non disponible" },
+      { status: 400 },
     );
-
-    if (finalizeError || !finalized) {
-      console.error("finalize_purchase error:", finalizeError);
-      return NextResponse.json(
-        { error: "Erreur lors de la finalisation de la commande" },
-        { status: 500 },
-      );
-    }
-
-    const result = finalized as PurchaseResult;
-
-    if (customer.email) {
-      try {
-        await sendPurchaseConfirmationEmail(customer.email, result);
-      } catch (e) {
-        console.error("Purchase confirmation email failed:", e);
-      }
-
-      if (implicitAccountCreated) {
-        try {
-          await sendImplicitAccountActivationEmail(customer.email, result.customer_name, activationLink);
-        } catch (e) {
-          console.error("Activation email failed:", e);
-        }
-      }
-    }
-
-    return NextResponse.json({
-      data: { statut: "success", purchase_id: purchaseId, implicitAccountCreated, codes: result.codes },
-    });
   } catch (error) {
     console.error("Checkout error:", error);
     return NextResponse.json(
-      { error: "Erreur interne lors du checkout", message: error instanceof Error ? error.message : String(error) },
+      { error: "Erreur interne lors du checkout" },
       { status: 500 },
     );
   }
@@ -427,7 +537,7 @@ export async function sendImplicitAccountActivationEmail(
     ? `Cliquez sur ce lien pour définir votre mot de passe : ${activationLink}`
     : "Utilisez la page de mot de passe oublié avec cette adresse email afin de définir votre mot de passe.";
   const activationHtml = activationLink
-    ? `<p><a href="${activationLink}" style="display:inline-block;background:linear-gradient(135deg,#00ffe0,#7b2fff);color:#000;padding:12px 18px;text-decoration:none;border-radius:8px;font-weight:800;">Activer mon compte</a></p>`
+    ? `<p><a href="${escapeHtml(activationLink)}" style="display:inline-block;background:linear-gradient(135deg,#00ffe0,#7b2fff);color:#000;padding:12px 18px;text-decoration:none;border-radius:8px;font-weight:800;">Activer mon compte</a></p>`
     : "<p>Utilisez la page <strong>Mot de passe oublié</strong> avec cette adresse email afin de définir votre mot de passe.</p>";
 
   await sendMail({
@@ -437,7 +547,7 @@ export async function sendImplicitAccountActivationEmail(
     html: `
       <div style="font-family:sans-serif;color:#eee;background:#0d0d0d;max-width:600px;margin:0 auto;padding:24px;border-radius:12px;">
         <h2 style="color:#00ffe0;margin-top:0;">Votre compte Adex Card est prêt</h2>
-        <p>Bonjour ${customerName},</p>
+        <p>Bonjour ${escapeHtml(customerName)},</p>
         <p>Un compte a été créé avec votre accord pendant votre achat.</p>
         ${activationHtml}
         <p>Vous pourrez ensuite retrouver votre historique de commandes depuis votre tableau de bord.</p>
@@ -463,11 +573,11 @@ export async function sendPurchaseConfirmationEmail(
     .map(
       ([name, codes]) => `
         <div style="margin-bottom:20px;padding:12px;border:1px solid #333;border-radius:8px;">
-          <strong style="color:#00ffe0;">${name}</strong><br/>
+          <strong style="color:#00ffe0;">${escapeHtml(name)}</strong><br/>
           ${codes
             .map(
               (c) =>
-                `<code style="display:block;background:#1a1a1a;color:#fff;padding:6px 8px;margin-top:6px;font-family:monospace;border-radius:4px;">${c}</code>`,
+                `<code style="display:block;background:#1a1a1a;color:#fff;padding:6px 8px;margin-top:6px;font-family:monospace;border-radius:4px;">${escapeHtml(c)}</code>`,
             )
             .join("")}
         </div>`,

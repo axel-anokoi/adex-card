@@ -10,7 +10,11 @@ interface PurchaseCode {
   unit_price: number;
 }
 
-type PollStatus = "polling" | "verifying" | "paid" | "failed" | "timeout" | "no_id";
+// "restricted": the purchase exists but this browser has no proof of access
+// (other device/browser, expired guest cookie, not logged in as the owner).
+// "review": paid after the reservation expired and no stock left — an admin
+// is notified and will deliver or refund (S5-01).
+type PollStatus = "polling" | "verifying" | "paid" | "failed" | "timeout" | "no_id" | "restricted" | "review";
 
 const POLL_INTERVAL_MS     = 2500;
 const POLL_TIMEOUT_MS      = 45_000;
@@ -55,13 +59,28 @@ function SuccessPageContent() {
 
     (async () => {
       try {
-        const res  = await fetch(`/api/payment/verify?pid=${pid}&reference=${reference}`);
+        // Under /api/purchases/<id> so the guest access cookie is sent (S3-02)
+        const res  = await fetch(`/api/purchases/${pid}/verify?reference=${encodeURIComponent(reference ?? "")}`);
+        if (cancelled) return;
+        if (res.status === 404) {
+          setPollStatus("restricted");
+          return;
+        }
         const data = await res.json();
         if (cancelled) return;
+
+        if (data.status === "pending_manual_review") {
+          setPollStatus("review");
+          return;
+        }
 
         if (data.status === "paid") {
           // Fetch codes from purchases endpoint
           const pr   = await fetch(`/api/purchases/${pid}`);
+          if (pr.status === 404) {
+            setPollStatus("restricted");
+            return;
+          }
           const pd   = await pr.json();
           setCodes(pd.codes ?? []);
           setTotalAmount(pd.total_amount ?? 0);
@@ -101,6 +120,10 @@ function SuccessPageContent() {
 
       try {
         const res  = await fetch(`/api/purchases/${pid}`);
+        if (res.status === 404) {
+          setPollStatus("restricted");
+          return;
+        }
         const data = await res.json();
 
         if (data.status === "paid") {
@@ -112,6 +135,11 @@ function SuccessPageContent() {
 
         if (data.status === "failed") {
           setPollStatus("failed");
+          return;
+        }
+
+        if (data.status === "pending_manual_review") {
+          setPollStatus("review");
           return;
         }
       } catch {
@@ -274,6 +302,46 @@ function SuccessPageContent() {
   // ── Timeout (webhook never arrived in time) ──────────────────────────────────
   if (pollStatus === "timeout") {
     return <FailureCard reason="timeout" pid={pid} geniuspayConfirmed={geniuspayConfirmed} />;
+  }
+
+  // ── Paid too late, no stock: manual handling ─────────────────────────────────
+  if (pollStatus === "review") {
+    return (
+      <main style={{ background: "var(--bg)", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "2rem" }}>
+        <div style={{ textAlign: "center", maxWidth: 460 }}>
+          <h1 style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--text)", marginBottom: 10, fontFamily: "var(--font-display)" }}>
+            Paiement reçu, commande en cours de traitement
+          </h1>
+          <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.7, marginBottom: 20 }}>
+            Votre paiement est arrivé après la fin de la réservation et le stock était épuisé.
+            Notre équipe a été prévenue : elle vous livre vos codes par email dès réapprovisionnement, ou vous rembourse.
+            {pid && <><br />Référence : {pid.slice(0, 8).toUpperCase()}</>}
+          </p>
+          <Link href="/shop" className="btn-outline" style={{ justifyContent: "center" }}>Retour à la boutique</Link>
+        </div>
+      </main>
+    );
+  }
+
+  // ── No proof of access on this browser ───────────────────────────────────────
+  if (pollStatus === "restricted") {
+    return (
+      <main style={{ background: "var(--bg)", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "2rem" }}>
+        <div style={{ textAlign: "center", maxWidth: 440 }}>
+          <h1 style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--text)", marginBottom: 10, fontFamily: "var(--font-display)" }}>
+            Vos codes sont protégés
+          </h1>
+          <p style={{ fontSize: 14, color: "var(--text-muted)", lineHeight: 1.7, marginBottom: 20 }}>
+            Pour votre sécurité, les codes ne s&apos;affichent que dans le navigateur qui a passé la commande,
+            ou une fois connecté à votre compte. Si votre paiement est validé, ils vous sont aussi envoyés par email.
+          </p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+            <Link href="/dashboard" className="btn-primary" style={{ justifyContent: "center" }}>Mon espace client</Link>
+            <Link href="/shop" className="btn-outline" style={{ justifyContent: "center" }}>Retour à la boutique</Link>
+          </div>
+        </div>
+      </main>
+    );
   }
 
   // ── No purchase id in URL ────────────────────────────────────────────────────

@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Pagination } from "./pagination";
+import { adminRequest } from "./admin-api-error";
+import { RevealCodes } from "./reveal-codes";
+import { getPurchaseStatusStyle, PURCHASE_STATUS_OPTIONS } from "./purchase-status";
 
 interface PurchaseItem {
   id: string;
@@ -45,16 +48,9 @@ interface Purchase {
 
 interface PaymentsTabProps {
   purchases: Purchase[];
-  onUpdateStatus?: (id: string, status: string) => Promise<void>;
+  /** Opens the "Incidents de paiement" tab (orders in pending_manual_review). */
+  onOpenIncidents?: () => void;
 }
-
-const STATUS_STYLES: Record<string, { label: string; bg: string; color: string }> = {
-  paid:                  { label: "Payé",       bg: "rgba(16,185,129,0.12)",  color: "#10b981" },
-  pending:               { label: "En attente", bg: "rgba(245,158,11,0.12)",  color: "#f59e0b" },
-  pending_manual_review: { label: "En revue",   bg: "rgba(99,102,241,0.12)",  color: "#6366f1" },
-  failed:                { label: "Échoué",     bg: "rgba(239,68,68,0.12)",   color: "#ef4444" },
-  refunded:              { label: "Remboursé",  bg: "color-mix(in srgb, var(--text) 8%, transparent)", color: "var(--text-muted)" },
-};
 
 const PAYMENT_LABELS: Record<string, { label: string; icon: string }> = {
   djamo:        { label: "Djamo",        icon: "💳" },
@@ -97,26 +93,71 @@ function isPendingStatus(status: string): boolean {
   return status === "pending" || status === "pending_manual_review";
 }
 
+// A purchase can no longer be marked "paid" by hand: PATCH /api/admin/purchases/[id]
+// answers 409 (S4). Codes are only released through finalize_purchase after the
+// payment is verified with the provider ("Forcer la livraison" / "Finaliser").
+function ManualPaymentNotice({
+  status,
+  onOpenIncidents,
+  compact = false,
+}: {
+  status: string;
+  onOpenIncidents?: () => void;
+  compact?: boolean;
+}) {
+  const isReview = status === "pending_manual_review";
+  return (
+    <div
+      role="note"
+      style={{
+        flex: compact ? "1 1 260px" : 2,
+        borderRadius: 10, padding: compact ? "8px 12px" : "10px 12px",
+        border: `1px solid ${isReview ? "rgba(129,140,248,0.4)" : "rgba(245,158,11,0.35)"}`,
+        background: isReview ? "rgba(99,102,241,0.08)" : "rgba(245,158,11,0.06)",
+        fontSize: 12, lineHeight: 1.5, color: "var(--text-muted)",
+        display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8,
+      }}
+    >
+      <span style={{ flex: "1 1 200px" }}>
+        {isReview
+          ? "Paiement reçu mais stock insuffisant : réapprovisionnez puis finalisez la commande, ou remboursez le client."
+          : "Le paiement ne peut plus être confirmé à la main. Si le client a payé, utilisez « Forcer la livraison » dans Transactions GeniusPay : le paiement y est vérifié auprès du prestataire."}
+      </span>
+      {isReview && onOpenIncidents && (
+        <button
+          type="button"
+          onClick={onOpenIncidents}
+          style={{
+            padding: "6px 12px", borderRadius: 8, border: "1px solid rgba(129,140,248,0.5)",
+            background: "rgba(99,102,241,0.12)", color: "#818cf8", fontSize: 12, fontWeight: 700,
+            cursor: "pointer", flexShrink: 0,
+          }}
+        >
+          Ouvrir les incidents
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ─── Purchase detail modal ────────────────────────────────────────────────────
 
 function PurchaseModal({
   purchase,
   onClose,
-  onMarkPaid,
   onResendEmail,
-  updating,
+  onOpenIncidents,
   resending,
   resendOk,
 }: {
   purchase: Purchase;
   onClose: () => void;
-  onMarkPaid: (id: string) => void;
   onResendEmail: (id: string) => void;
-  updating: boolean;
+  onOpenIncidents?: () => void;
   resending: boolean;
   resendOk: boolean;
 }) {
-  const status = STATUS_STYLES[purchase.status] ?? { label: purchase.status, bg: "rgba(255,255,255,0.05)", color: "var(--text-muted)" };
+  const status = getPurchaseStatusStyle(purchase.status);
   const pm     = purchase.payment_method ? (PAYMENT_LABELS[purchase.payment_method] ?? { label: purchase.payment_method, icon: "💰" }) : null;
   const isPending = isPendingStatus(purchase.status);
   const margin    = purchase.total_amount > 0 ? ((purchase.profit / purchase.total_amount) * 100).toFixed(1) : "0.0";
@@ -152,7 +193,7 @@ function PurchaseModal({
               <span style={{ fontSize: 13, fontWeight: 800, color: "var(--cyan)", fontFamily: "monospace" }}>
                 #{shortId(purchase.id)}
               </span>
-              <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 6, padding: "2px 8px", background: status.bg, color: status.color }}>
+              <span title={status.description} style={{ fontSize: 11, fontWeight: 700, borderRadius: 6, padding: "2px 8px", background: status.bg, color: status.color }}>
                 {status.label}
               </span>
               {pm && (
@@ -166,7 +207,9 @@ function PurchaseModal({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Fermer le détail de la commande"
             style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer", fontSize: 20, padding: 4, lineHeight: 1, flexShrink: 0 }}
           >
             ✕
@@ -197,9 +240,11 @@ function PurchaseModal({
               textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 10,
             }}>
               <span style={{ fontSize: 32 }}>🔒</span>
-              <p style={{ fontSize: 15, fontWeight: 700, color: "#f59e0b" }}>Informations non disponible</p>
+              <p style={{ fontSize: 15, fontWeight: 700, color: "#f59e0b" }}>Informations non disponibles</p>
               <p style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-                Les codes cadeaux seront visibles une fois le paiement confirmé.
+                {purchase.status === "pending_manual_review"
+                  ? "Paiement reçu, mais aucun code n'a encore été attribué (stock insuffisant)."
+                  : "Les codes cadeaux seront visibles une fois le paiement confirmé."}
               </p>
             </div>
           ) : (
@@ -248,7 +293,7 @@ function PurchaseModal({
                   {/* Gift code */}
                   <div style={{ padding: "12px 16px", background: "var(--cyan-dim)" }}>
                     <p style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 6 }}>
-                      Code cadeau livré
+                      Code cadeau livré (masqué)
                     </p>
                     <p style={{
                       fontSize: 16, fontFamily: "monospace", fontWeight: 800, color: "var(--cyan)",
@@ -280,6 +325,11 @@ function PurchaseModal({
 
         {/* Summary footer */}
         <div style={{ padding: "16px 24px", borderTop: "1px solid var(--border)" }}>
+          {purchase.status === "paid" && (
+            <div style={{ marginBottom: 14 }}>
+              <RevealCodes purchaseId={purchase.id} />
+            </div>
+          )}
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
             {[
               { label: "Total vente", value: fmt(purchase.total_amount),  color: "var(--cyan)" },
@@ -299,8 +349,9 @@ function PurchaseModal({
             ))}
           </div>
 
-          <div style={{ display: "flex", gap: 10 }}>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button
+              type="button"
               onClick={onClose}
               style={{
                 flex: 1, padding: "10px", borderRadius: 10,
@@ -328,20 +379,7 @@ function PurchaseModal({
               </button>
             )}
             {isPending && (
-              <button
-                onClick={() => onMarkPaid(purchase.id)}
-                disabled={updating}
-                style={{
-                  flex: 2, padding: "10px", borderRadius: 10,
-                  border: "1px solid rgba(16,185,129,0.5)",
-                  background: "rgba(16,185,129,0.12)", color: "#10b981",
-                  fontSize: 13, fontWeight: 700,
-                  cursor: updating ? "not-allowed" : "pointer",
-                  opacity: updating ? 0.6 : 1, transition: "all 0.2s",
-                }}
-              >
-                {updating ? "Mise à jour…" : "✓ Confirmer le paiement"}
-              </button>
+              <ManualPaymentNotice status={purchase.status} onOpenIncidents={onOpenIncidents} />
             )}
           </div>
         </div>
@@ -408,11 +446,14 @@ const GP_STATUS_STYLES: Record<string, { label: string; bg: string; color: strin
   cancelled: { label: "Annulé",     bg: "rgba(255,255,255,0.06)", color: "var(--text-muted)" },
 };
 
-type Concordance = "ok" | "critical" | "stale" | "mismatch";
+type Concordance = "ok" | "critical" | "review" | "stale" | "mismatch";
 
 function getGpConcordance(gpStatus: string, db?: GPDbPurchase): Concordance {
   if (!db) return gpStatus === "success" ? "critical" : "ok";
-  if (gpStatus === "success") return db.status === "paid" ? "ok" : "critical";
+  if (gpStatus === "success") {
+    if (db.status === "paid" || db.status === "refunded") return "ok";
+    return db.status === "pending_manual_review" ? "review" : "critical";
+  }
   if (["failed", "expired", "cancelled"].includes(gpStatus)) {
     if (db.status === "paid")    return "mismatch";
     if (db.status === "pending") return "stale";
@@ -423,6 +464,7 @@ function getGpConcordance(gpStatus: string, db?: GPDbPurchase): Concordance {
 const CONCORDANCE_BADGE: Record<Concordance, { label: string; bg: string; color: string } | null> = {
   ok:       null,
   critical: { label: "⚠ Webhook manqué",      bg: "rgba(239,68,68,0.15)",  color: "#ef4444" },
+  review:   { label: "📦 Stock insuffisant",   bg: "rgba(99,102,241,0.15)", color: "#818cf8" },
   stale:    { label: "🔒 Réservation bloquée", bg: "rgba(245,158,11,0.15)", color: "#f59e0b" },
   mismatch: { label: "🚨 Incohérence grave",   bg: "rgba(239,68,68,0.15)",  color: "#ef4444" },
 };
@@ -438,6 +480,7 @@ function GeniusPaySection() {
   const [expanded, setExpanded]   = useState<string | null>(null);
   const [actioning, setActioning] = useState<string | null>(null);
   const [actionError, setActionError] = useState<Record<string, string>>({});
+  const [actionSuccess, setActionSuccess] = useState<Record<string, string>>({});
 
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
@@ -468,24 +511,31 @@ function GeniusPaySection() {
     const key = tx.reference;
     setActioning(key);
     setActionError((prev) => { const n = { ...prev }; delete n[key]; return n; });
-    try {
-      const res = await fetch("/api/admin/geniuspay-payments", {
+    setActionSuccess((prev) => { const n = { ...prev }; delete n[key]; return n; });
+    const result = await adminRequest(
+      "/api/admin/geniuspay-payments",
+      {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: {
           action,
           purchase_id:         tx.metadata?.purchase_id,
           geniuspay_reference: tx.reference,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Erreur");
-      await fetchTransactions();
-    } catch (e: unknown) {
-      setActionError((prev) => ({ ...prev, [key]: e instanceof Error ? e.message : "Erreur" }));
-    } finally {
-      setActioning(null);
+        },
+      },
+      { conflictFallback: "Action refusée : l'état de la commande ou du paiement ne le permet pas." },
+    );
+    setActioning(null);
+    if (!result.ok) {
+      setActionError((prev) => ({ ...prev, [key]: result.message }));
+      return;
     }
+    setActionSuccess((prev) => ({
+      ...prev,
+      [key]: action === "finalize"
+        ? "Commande finalisée : codes livrés et email envoyé au client."
+        : "Réservation libérée.",
+    }));
+    await fetchTransactions();
   }, [fetchTransactions]);
 
   return (
@@ -688,7 +738,7 @@ function GeniusPaySection() {
                                 {/* Gift code */}
                                 <div style={{ padding: "10px 14px", background: "var(--cyan-dim)" }}>
                                   <p style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>
-                                    Code cadeau livré
+                                    Code cadeau livré (masqué)
                                   </p>
                                   <p style={{
                                     fontSize: 14, fontFamily: "monospace", fontWeight: 800, color: "var(--cyan)",
@@ -721,9 +771,11 @@ function GeniusPaySection() {
                             background: "rgba(245,158,11,0.05)", padding: "20px",
                             textAlign: "center", color: "#f59e0b", fontSize: 13, fontWeight: 600,
                           }}>
-                            🔒 Codes non disponibles — paiement {GP_STATUS_STYLES[db.status]?.label?.toLowerCase() ?? db.status}
+                            🔒 Codes non disponibles — commande « {getPurchaseStatusStyle(db.status).label} »
                           </div>
                         )}
+
+                        {db.status === "paid" && <RevealCodes purchaseId={db.id} compact />}
 
                         {/* Totals */}
                         {db.status === "paid" && (
@@ -753,9 +805,10 @@ function GeniusPaySection() {
                               GeniusPay confirme le paiement mais les codes n&apos;ont pas été livrés (webhook manqué).
                             </p>
                             {actionError[tx.reference] && (
-                              <p style={{ fontSize: 11, color: "#ef4444", marginBottom: 8 }}>{actionError[tx.reference]}</p>
+                              <p role="alert" style={{ fontSize: 11, color: "#ef4444", marginBottom: 8 }}>{actionError[tx.reference]}</p>
                             )}
                             <button
+                              type="button"
                               onClick={() => handleAction(tx, "finalize")}
                               disabled={isActioning}
                               style={{
@@ -772,15 +825,49 @@ function GeniusPaySection() {
                           </div>
                         )}
 
+                        {concordance === "review" && (
+                          <div style={{ borderRadius: 10, border: "1px solid rgba(129,140,248,0.35)", background: "rgba(99,102,241,0.06)", padding: "12px 14px" }}>
+                            <p style={{ fontSize: 12, color: "#818cf8", fontWeight: 600, marginBottom: 10 }}>
+                              Paiement reçu mais stock insuffisant : aucun code n&apos;a été livré. Réapprovisionnez le produit, puis finalisez. Sinon, remboursez le client (onglet Incidents paiement).
+                            </p>
+                            {actionError[tx.reference] && (
+                              <p role="alert" style={{ fontSize: 11, color: "#ef4444", marginBottom: 8 }}>{actionError[tx.reference]}</p>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleAction(tx, "finalize")}
+                              disabled={isActioning}
+                              aria-busy={isActioning}
+                              style={{
+                                padding: "8px 16px", borderRadius: 8,
+                                border: "1px solid rgba(16,185,129,0.5)",
+                                background: "rgba(16,185,129,0.12)", color: "#10b981",
+                                fontSize: 12, fontWeight: 700,
+                                cursor: isActioning ? "not-allowed" : "pointer",
+                                opacity: isActioning ? 0.6 : 1,
+                              }}
+                            >
+                              {isActioning ? "Traitement…" : "Finaliser"}
+                            </button>
+                          </div>
+                        )}
+
+                        {actionSuccess[tx.reference] && (
+                          <p role="status" style={{ fontSize: 12, fontWeight: 600, color: "#10b981" }}>
+                            {actionSuccess[tx.reference]}
+                          </p>
+                        )}
+
                         {concordance === "stale" && (
                           <div style={{ borderRadius: 10, border: "1px solid rgba(245,158,11,0.3)", background: "rgba(245,158,11,0.06)", padding: "12px 14px" }}>
                             <p style={{ fontSize: 12, color: "#f59e0b", fontWeight: 600, marginBottom: 10 }}>
                               Le paiement a échoué/expiré mais la réservation est toujours active en base.
                             </p>
                             {actionError[tx.reference] && (
-                              <p style={{ fontSize: 11, color: "#ef4444", marginBottom: 8 }}>{actionError[tx.reference]}</p>
+                              <p role="alert" style={{ fontSize: 11, color: "#ef4444", marginBottom: 8 }}>{actionError[tx.reference]}</p>
                             )}
                             <button
+                              type="button"
                               onClick={() => handleAction(tx, "cancel")}
                               disabled={isActioning}
                               style={{
@@ -840,19 +927,16 @@ function GeniusPaySection() {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
+export function PaymentsTab({ purchases, onOpenIncidents }: PaymentsTabProps) {
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterMethod, setFilterMethod] = useState("all");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [updating, setUpdating] = useState<string | null>(null);
   const [selectedPurchase, setSelectedPurchase] = useState<Purchase | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [resendingEmail, setResendingEmail] = useState<string | null>(null);
   const [resendSucceeded, setResendSucceeded] = useState<Set<string>>(new Set());
-
-  useEffect(() => { setPage(0); }, [search, filterStatus, filterMethod]);
 
   const filtered = purchases.filter((p) => {
     const matchStatus = filterStatus === "all" || p.status === filterStatus;
@@ -886,34 +970,18 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
     if (p.status === "failed") methodStats[m].failed++;
   });
 
-  const handleMarkPaid = async (id: string) => {
-    if (!onUpdateStatus) return;
-    setUpdating(id);
-    try {
-      await onUpdateStatus(id, "paid");
-      if (selectedPurchase?.id === id) {
-        setSelectedPurchase((prev) => prev ? { ...prev, status: "paid" } : prev);
-      }
-    } finally {
-      setUpdating(null);
-    }
-  };
-
   const handleResendEmail = useCallback(async (purchaseId: string) => {
     setResendingEmail(purchaseId);
-    try {
-      const res = await fetch(`/api/admin/purchases/${purchaseId}/resend-email`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Erreur");
-      setResendSucceeded((prev) => new Set([...prev, purchaseId]));
-      setTimeout(() => {
-        setResendSucceeded((prev) => { const n = new Set(prev); n.delete(purchaseId); return n; });
-      }, 3000);
-    } catch (e) {
-      window.alert(e instanceof Error ? e.message : "Erreur lors de l'envoi");
-    } finally {
-      setResendingEmail(null);
+    const result = await adminRequest(`/api/admin/purchases/${purchaseId}/resend-email`, { method: "POST" });
+    setResendingEmail(null);
+    if (!result.ok) {
+      window.alert(`Email non envoyé. ${result.message}`);
+      return;
     }
+    setResendSucceeded((prev) => new Set([...prev, purchaseId]));
+    setTimeout(() => {
+      setResendSucceeded((prev) => { const n = new Set(prev); n.delete(purchaseId); return n; });
+    }, 3000);
   }, []);
 
   return (
@@ -988,7 +1056,7 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
             type="text"
             placeholder="Rechercher par email, nom, téléphone, ID…"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(0); }}
             style={{
               flex: 1, minWidth: 200, borderRadius: 10, border: "1px solid var(--border)",
               background: "color-mix(in srgb, var(--bg2) 60%, transparent)",
@@ -997,7 +1065,7 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
           />
           <select
             value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
+            onChange={(e) => { setFilterStatus(e.target.value); setPage(0); }}
             style={{
               borderRadius: 10, border: "1px solid var(--border)",
               background: "color-mix(in srgb, var(--bg2) 60%, transparent)",
@@ -1005,15 +1073,13 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
             }}
           >
             <option value="all">Tous les statuts</option>
-            <option value="paid">Payé</option>
-            <option value="pending">En attente</option>
-            <option value="pending_manual_review">En revue</option>
-            <option value="failed">Échoué</option>
-            <option value="refunded">Remboursé</option>
+            {PURCHASE_STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
           </select>
           <select
             value={filterMethod}
-            onChange={(e) => setFilterMethod(e.target.value)}
+            onChange={(e) => { setFilterMethod(e.target.value); setPage(0); }}
             style={{
               borderRadius: 10, border: "1px solid var(--border)",
               background: "color-mix(in srgb, var(--bg2) 60%, transparent)",
@@ -1036,7 +1102,7 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {paginated.map((purchase) => {
               const isOpen    = expanded === purchase.id;
-              const status    = STATUS_STYLES[purchase.status] ?? { label: purchase.status, bg: "rgba(255,255,255,0.05)", color: "var(--text-muted)" };
+              const status    = getPurchaseStatusStyle(purchase.status);
               const pm        = purchase.payment_method ? (PAYMENT_LABELS[purchase.payment_method] ?? { label: purchase.payment_method, icon: "💰" }) : null;
               const margin    = purchase.total_amount > 0 ? ((purchase.profit / purchase.total_amount) * 100).toFixed(1) : "0.0";
               const isPending = isPendingStatus(purchase.status);
@@ -1108,7 +1174,7 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
                             {pm.icon} {pm.label}
                           </span>
                         )}
-                        <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 6, padding: "3px 10px", background: status.bg, color: status.color }}>
+                        <span title={status.description} style={{ fontSize: 11, fontWeight: 700, borderRadius: 6, padding: "3px 10px", background: status.bg, color: status.color }}>
                           {status.label}
                         </span>
                         <svg
@@ -1122,8 +1188,10 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
 
                     {/* "Voir détails" button — opens modal */}
                     <button
+                      type="button"
                       onClick={(e) => { e.stopPropagation(); setSelectedPurchase(purchase); }}
                       title="Voir le détail complet"
+                      aria-label={`Voir le détail complet de la commande ${shortId(purchase.id)}`}
                       style={{
                         padding: "0 16px", height: "100%", minHeight: 56,
                         background: "rgba(0,255,224,0.04)", border: "none",
@@ -1151,7 +1219,9 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
                           background: "rgba(245,158,11,0.05)", padding: "20px",
                           textAlign: "center", color: "#f59e0b", fontSize: 13, fontWeight: 600,
                         }}>
-                          🔒 Informations non disponible — paiement en attente de confirmation
+                          {purchase.status === "pending_manual_review"
+                            ? "🔒 Paiement reçu — codes non attribués (stock insuffisant)"
+                            : "🔒 Informations non disponibles — paiement en attente de confirmation"}
                         </div>
                       ) : (
                         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1183,7 +1253,7 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
                                 </div>
 
                                 <div style={{ flex: 1, minWidth: 120 }}>
-                                  <p style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Code livré</p>
+                                  <p style={{ fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.06em" }}>Code livré (masqué)</p>
                                   <p style={{ fontSize: 13, fontFamily: "monospace", fontWeight: 700, color: "var(--cyan)", letterSpacing: "0.04em", marginTop: 2 }}>
                                     {item.gift_code?.code ?? "—"}
                                   </p>
@@ -1209,6 +1279,12 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
                         </div>
                       )}
 
+                      {purchase.status === "paid" && (
+                        <div style={{ marginTop: 12 }}>
+                          <RevealCodes purchaseId={purchase.id} compact />
+                        </div>
+                      )}
+
                       {/* Footer actions */}
                       <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
                         <div style={{
@@ -1223,20 +1299,8 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
                           <span style={{ opacity: 0.5 }}>🆔 {purchase.id}</span>
                         </div>
 
-                        {isPending && onUpdateStatus && (
-                          <button
-                            onClick={() => handleMarkPaid(purchase.id)}
-                            disabled={updating === purchase.id}
-                            style={{
-                              padding: "9px 18px", borderRadius: 10, border: "1px solid rgba(16,185,129,0.5)",
-                              background: "rgba(16,185,129,0.12)", color: "#10b981",
-                              fontSize: 12, fontWeight: 700,
-                              cursor: updating === purchase.id ? "not-allowed" : "pointer",
-                              opacity: updating === purchase.id ? 0.6 : 1, transition: "all 0.2s", flexShrink: 0,
-                            }}
-                          >
-                            {updating === purchase.id ? "…" : "✓ Marquer payée"}
-                          </button>
+                        {isPending && (
+                          <ManualPaymentNotice status={purchase.status} onOpenIncidents={onOpenIncidents} compact />
                         )}
                         {purchase.status === "paid" && getDisplayEmail(purchase) && (
                           <button
@@ -1280,9 +1344,8 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
         <PurchaseModal
           purchase={selectedPurchase}
           onClose={() => setSelectedPurchase(null)}
-          onMarkPaid={handleMarkPaid}
           onResendEmail={handleResendEmail}
-          updating={updating === selectedPurchase.id}
+          onOpenIncidents={onOpenIncidents ? () => { setSelectedPurchase(null); onOpenIncidents(); } : undefined}
           resending={resendingEmail === selectedPurchase.id}
           resendOk={resendSucceeded.has(selectedPurchase.id)}
         />

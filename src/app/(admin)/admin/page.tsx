@@ -18,8 +18,14 @@ import { CodeManager } from "@/components/admin/code-manager";
 import { StatsTab, StatsData } from "@/components/admin/stats/stats-tab";
 import { PaymentsTab } from "@/components/admin/payments-tab";
 import { ClientManager } from "@/components/admin/client-manager";
+import {
+  PaymentIncidentsTab,
+  countIncidentsToHandle,
+  usePaymentIncidents,
+} from "@/components/admin/payment-incidents-tab";
+import { adminRequest, type AdminActionResult } from "@/components/admin/admin-api-error";
 
-type TabType = "overview" | "stats" | "purchases" | "refunds" | "discounts" | "users" | "audit" | "categorie" | "produit" | "code" | "profil";
+type TabType = "overview" | "stats" | "purchases" | "incidents" | "refunds" | "discounts" | "users" | "audit" | "categorie" | "produit" | "code" | "profil";
 
 interface Stats {
   salesToday: number;
@@ -150,6 +156,9 @@ export default function AdminPage() {
   const [discounts, setDiscounts] = useState<DiscountCode[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const router = useRouter();
+  const paymentIncidents = usePaymentIncidents();
+  const incidentsToHandle = countIncidentsToHandle(paymentIncidents.incidents, purchases);
+  const refundsPending = refunds.filter((r) => r.status === "pending").length;
 
   useEffect(() => {
     const fetchData = async () => {
@@ -231,56 +240,46 @@ export default function AdminPage() {
     fetchData();
   }, [router]);
 
-  const handleApproveRefund = async (id: string) => {
-    try {
-      const res = await fetch(`/api/admin/refunds/${id}/approve`, { method: "POST" });
-      if (res.ok) {
-        setRefunds(prev => prev.map(r => r.id === id ? { ...r, status: "approved" } : r));
-      }
-    } catch (error) {
-      console.error("Failed to approve refund:", error);
+  // Refund requests (RefundManager). Local state only changes once the API accepts.
+  // Hypothesis until the back documents the contract: POST /api/admin/refunds/[id]/approve|reject|process.
+  const refundAction = async (
+    id: string,
+    action: "approve" | "reject" | "process",
+    nextStatus: string,
+    body?: unknown,
+  ): Promise<AdminActionResult> => {
+    const result = await adminRequest(
+      `/api/admin/refunds/${encodeURIComponent(id)}/${action}`,
+      { method: "POST", body },
+      { conflictFallback: "Action refusée : cette demande a déjà été traitée." },
+    );
+    if (result.ok) {
+      const note = (body as { admin_note?: string } | undefined)?.admin_note;
+      setRefunds((prev) => prev.map((r) => r.id === id ? { ...r, status: nextStatus, ...(note !== undefined ? { admin_note: note } : {}) } : r));
     }
+    return result;
   };
 
-  const handleRejectRefund = async (id: string, note: string) => {
-    try {
-      const res = await fetch(`/api/admin/refunds/${id}/reject`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ admin_note: note })
-      });
-      if (res.ok) {
-        setRefunds(prev => prev.map(r => r.id === id ? { ...r, status: "rejected", admin_note: note } : r));
-      }
-    } catch (error) {
-      console.error("Failed to reject refund:", error);
+  const handleApproveRefund = (id: string) => refundAction(id, "approve", "approved");
+  const handleRejectRefund = (id: string, note: string) => refundAction(id, "reject", "rejected", { admin_note: note });
+  const handleProcessRefund = (id: string) => refundAction(id, "process", "processed");
+
+  // L3-02: the only way to refund an order from the dashboard. The route marks
+  // the order refunded, releases its codes and closes its open incidents.
+  const handleRefundPurchase = async (id: string, reason?: string): Promise<AdminActionResult> => {
+    const result = await adminRequest(
+      `/api/admin/purchases/${encodeURIComponent(id)}/refund`,
+      { method: "POST", body: reason ? { reason } : {} },
+      { conflictFallback: "Cette commande est déjà remboursée." },
+    );
+    if (result.ok) {
+      setPurchases((prev) => prev.map((p) => p.id === id ? { ...p, status: "refunded" } : p));
     }
+    return result;
   };
 
-  const handleUpdatePurchaseStatus = async (id: string, status: string) => {
-    try {
-      const res = await fetch(`/api/admin/purchases/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
-      if (res.ok) {
-        setPurchases((prev) => prev.map((p) => p.id === id ? { ...p, status } : p));
-      }
-    } catch (error) {
-      console.error("Failed to update purchase status:", error);
-    }
-  };
-
-  const handleProcessRefund = async (id: string) => {
-    try {
-      const res = await fetch(`/api/admin/refunds/${id}/process`, { method: "POST" });
-      if (res.ok) {
-        setRefunds(prev => prev.map(r => r.id === id ? { ...r, status: "processed" } : r));
-      }
-    } catch (error) {
-      console.error("Failed to process refund:", error);
-    }
+  const handlePurchaseStatusChanged = (id: string, status: string) => {
+    setPurchases((prev) => prev.map((p) => p.id === id ? { ...p, status } : p));
   };
 
   const handleToggleDiscount = async (id: string, isActive: boolean) => {
@@ -327,6 +326,8 @@ const handleTabChange = (tab: string) => {
       client:     "users",
       publicite:  "discounts",
       paiement:   "purchases",
+      remboursements: "refunds",
+      incidents:  "incidents",
       profil:     "profil",
     };
     setActiveTab(tabMap[tab] || (tab as TabType));
@@ -341,6 +342,7 @@ const handleTabChange = (tab: string) => {
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
         onToggle={() => setMobileMenuOpen((prev) => !prev)}
+        badges={{ incidents: incidentsToHandle, remboursements: refundsPending }}
       />
 
       {/* Main Content Area */}
@@ -401,7 +403,17 @@ const handleTabChange = (tab: string) => {
 
           {/* Purchases Tab */}
           {activeTab === "purchases" && (
-            <PaymentsTab purchases={purchases} onUpdateStatus={handleUpdatePurchaseStatus} />
+            <PaymentsTab purchases={purchases} onOpenIncidents={() => setActiveTab("incidents")} />
+          )}
+
+          {/* Payment incidents Tab */}
+          {activeTab === "incidents" && (
+            <PaymentIncidentsTab
+              purchases={purchases}
+              incidents={paymentIncidents}
+              onPurchaseStatusChange={handlePurchaseStatusChanged}
+              onRefund={handleRefundPurchase}
+            />
           )}
 
           {/* Refunds Tab */}

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { sendMail } from "@/lib/mail";
+import { UUID_RE, escapeHtml } from "@/lib/purchase-access";
+import { RATE_LIMITS, hitRateLimit } from "@/lib/rate-limit";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -9,21 +11,33 @@ interface RouteContext {
 async function checkAdmin() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { isAdmin: false, supabase };
+  if (!user) return { isAdmin: false, supabase, userId: null as string | null };
   const { data: userData } = await supabase
     .from("users")
-    .select("role")
+    .select("role, is_blocked")
     .eq("id", user.id)
     .single();
-  return { isAdmin: userData?.role === "admin", supabase };
+  return { isAdmin: userData?.role === "admin" && userData?.is_blocked === false, supabase, userId: user.id as string | null };
 }
 
 export async function POST(_: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
-    const { isAdmin, supabase } = await checkAdmin();
-    if (!isAdmin) {
+    if (!id || !UUID_RE.test(id)) {
+      return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    }
+    const { isAdmin, supabase, userId } = await checkAdmin();
+    if (!isAdmin || !userId) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    // S5-02 / S4-01: bound what a compromised admin session can send
+    const rl = await hitRateLimit("admin_resend:user", userId, RATE_LIMITS.adminResendPerAdmin);
+    if (rl !== "allowed") {
+      return NextResponse.json(
+        { error: rl === "limited" ? "Trop de renvois d'email. Réessayez plus tard." : "Service momentanément indisponible." },
+        { status: rl === "limited" ? 429 : 503 },
+      );
     }
 
     const { data: purchase, error } = await supabase
@@ -90,8 +104,8 @@ export async function POST(_: Request, context: RouteContext) {
       .map(
         ([name, cs]) => `
           <div style="margin-bottom:20px;padding:12px;border:1px solid #333;border-radius:8px;">
-            <strong style="color:#00ffe0;">${name}</strong><br/>
-            ${cs.map((c) => `<code style="display:block;background:#1a1a1a;color:#fff;padding:6px 8px;margin-top:6px;font-family:monospace;border-radius:4px;">${c}</code>`).join("")}
+            <strong style="color:#00ffe0;">${escapeHtml(name)}</strong><br/>
+            ${cs.map((c) => `<code style="display:block;background:#1a1a1a;color:#fff;padding:6px 8px;margin-top:6px;font-family:monospace;border-radius:4px;">${escapeHtml(c)}</code>`).join("")}
           </div>`,
       )
       .join("");
@@ -115,7 +129,7 @@ export async function POST(_: Request, context: RouteContext) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Resend email error:", error);
+    console.error("Admin resend email error:", error instanceof Error ? error.name : "unknown");
     return NextResponse.json({ error: "Erreur lors de l'envoi de l'email" }, { status: 500 });
   }
 }

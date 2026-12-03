@@ -67,6 +67,35 @@ export async function POST(request: Request) {
           break;
         }
 
+        if (session.payment_status !== "paid") {
+          console.warn("checkout.session.completed without paid status", { sessionId: session.id, purchaseId });
+          break;
+        }
+
+        // The session must be the one created at checkout for this purchase and
+        // its amount must cover the purchase total.
+        const { data: purchase } = await supabase
+          .from("purchases")
+          .select("id, status, total_amount, stripe_session_id")
+          .eq("id", purchaseId)
+          .maybeSingle();
+
+        if (!purchase) {
+          console.error("checkout.session.completed: unknown purchase", { purchaseId, sessionId: session.id });
+          break;
+        }
+        if (purchase.status === "paid") break; // idempotent
+
+        if (
+          (purchase.stripe_session_id && purchase.stripe_session_id !== session.id) ||
+          session.currency?.toLowerCase() !== "eur" ||
+          session.amount_total == null ||
+          session.amount_total < Math.round(Number(purchase.total_amount) * 100)
+        ) {
+          console.error("checkout.session.completed: session does not match purchase", { purchaseId, sessionId: session.id });
+          break;
+        }
+
         // Finalize atomically: codes → sold, purchase → paid, reservations deleted
         const { data: finalized, error: finalizeError } = await supabase.rpc(
           "finalize_purchase",
@@ -74,15 +103,32 @@ export async function POST(request: Request) {
         );
 
         if (finalizeError) {
+          const { data: refetched } = await supabase
+            .from("purchases")
+            .select("status")
+            .eq("id", purchaseId)
+            .maybeSingle();
+          if (refetched?.status === "paid" || refetched?.status === "refunded") break; // already finalized / refunded
           console.error("finalize_purchase failed:", finalizeError, { purchaseId });
-          // Return 500 so Stripe retries the webhook
+          // Return 500 so Stripe retries the webhook — and forget the event,
+          // otherwise the retry is swallowed by the idempotency guard above.
+          await supabase
+            .from("webhook_events")
+            .delete()
+            .eq("provider", "stripe")
+            .eq("event_id", event.id);
           return NextResponse.json(
             { error: "Erreur finalisation achat" },
             { status: 500 },
           );
         }
 
-        const result = finalized as PurchaseResult;
+        const result = finalized as PurchaseResult & { status?: string };
+        if (result?.status === "pending_manual_review") {
+          // Late payment without stock: incident + admin notification in DB (S5-01)
+          console.warn("Stripe webhook: late payment, manual review", { purchaseId });
+          break;
+        }
 
         let activationLink: string | null = null;
         let customerName = result?.customer_name;
@@ -105,6 +151,7 @@ export async function POST(request: Request) {
           if (activationLink) {
             try {
               await sendImplicitAccountActivationEmail(result.customer_email, customerName, activationLink);
+              await supabase.from("purchases").update({ activation_link: null }).eq("id", result.purchase_id);
             } catch (e) {
               console.error("Stripe webhook activation email failed:", e);
             }
