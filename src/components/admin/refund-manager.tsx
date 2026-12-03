@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { SearchEmptyState } from "./search-empty-state";
+import { matchesSearch } from "@/lib/search";
 
 interface RefundRequest {
   id: string;
@@ -19,6 +21,8 @@ interface RefundManagerProps {
   onApprove: (id: string) => void;
   onReject: (id: string, note: string) => void;
   onProcess: (id: string) => void;
+  /** Debounced term from the admin header. */
+  searchQuery?: string;
 }
 
 const statusConfig: Record<string, { label: string; bg: string; color: string }> = {
@@ -40,12 +44,29 @@ const inputStyle: React.CSSProperties = {
   boxSizing: "border-box",
 };
 
-export function RefundManager({ refunds, onApprove, onReject, onProcess }: RefundManagerProps) {
+export function RefundManager({ refunds, onApprove, onReject, onProcess, searchQuery = "" }: RefundManagerProps) {
   const [selectedRefund, setSelectedRefund] = useState<string | null>(null);
   const [adminNote, setAdminNote] = useState("");
   const [filter, setFilter] = useState("pending");
 
-  const filteredRefunds = refunds.filter((r) => filter === "all" || r.status === filter);
+  // A search term looks across every status: the status tab ("En attente" by default)
+  // would otherwise silently hide matches. The tab applies again once the term is cleared.
+  const isSearching = searchQuery.trim() !== "";
+  const effectiveFilter = isSearching ? "all" : filter;
+
+  const filteredRefunds = refunds.filter(
+    (r) =>
+      (effectiveFilter === "all" || r.status === effectiveFilter) &&
+      matchesSearch(searchQuery, [
+        r.id,
+        r.purchase_id,
+        r.user?.email,
+        r.reason,
+        r.admin_note,
+        r.amount,
+        statusConfig[r.status]?.label ?? r.status,
+      ]),
+  );
 
   const handleApprove = (id: string) => {
     onApprove(id);
@@ -68,11 +89,12 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
       {/* Filter tabs */}
       <div className="mb-4 flex flex-wrap gap-2">
         {Object.entries(filterLabels).map(([status, label]) => {
-          const isActive = filter === status;
+          const isActive = !isSearching && filter === status;
           return (
             <button
               key={status}
               onClick={() => setFilter(status)}
+              aria-pressed={isActive}
               className="rounded-lg px-3 py-1.5 text-sm font-medium transition-all"
               style={{
                 background: isActive ? "var(--cyan)" : "color-mix(in srgb, var(--text) 6%, transparent)",
@@ -86,10 +108,21 @@ export function RefundManager({ refunds, onApprove, onReject, onProcess }: Refun
         })}
       </div>
 
-      {filteredRefunds.length === 0 ? (
-        <p className="py-10 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-          Aucun remboursement
+      {isSearching && filter !== "all" && (
+        <p className="-mt-2 mb-4 text-xs" style={{ color: "var(--text-muted)" }}>
+          Recherche dans tous les statuts : le filtre « {filterLabels[filter]} » s&apos;appliquera de nouveau une fois la recherche effacée.
         </p>
+      )}
+
+      {filteredRefunds.length === 0 ? (
+        <SearchEmptyState
+          query={searchQuery}
+          emptyLabel={
+            effectiveFilter === "all"
+              ? "Aucun remboursement"
+              : `Aucun remboursement avec le statut « ${filterLabels[effectiveFilter] ?? effectiveFilter} »`
+          }
+        />
       ) : (
         <div className="space-y-3">
           {filteredRefunds.map((refund) => {

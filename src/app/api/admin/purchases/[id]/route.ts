@@ -97,6 +97,35 @@ export async function PATCH(request: Request, context: RouteContext) {
       return NextResponse.json({ error: "Statut invalide" }, { status: 400 });
     }
 
+    // Passage en "paid" : passer par le RPC finalize_purchase plutôt qu'un
+    // update brut. Un update direct ne verrouille pas la commande, ne vérifie
+    // pas que la réservation du code cadeau est encore valide, et ne marque
+    // jamais gift_codes.status='sold' — un code déjà réattribué à un autre
+    // client (réservation expirée) pourrait alors être renvoyé en double.
+    if (status === "paid") {
+      const { error: finalizeError } = await supabase.rpc("finalize_purchase", {
+        p_purchase_id: id,
+      });
+
+      if (finalizeError) {
+        if (finalizeError.message?.includes("reservation_expired")) {
+          return NextResponse.json(
+            { error: "La réservation du code a expiré et a pu être réattribuée à un autre client. La commande a été marquée comme échouée — vérifiez le stock avant de réessayer." },
+            { status: 409 },
+          );
+        }
+        if (finalizeError.message?.includes("purchase_not_pending")) {
+          return NextResponse.json(
+            { error: "Cette commande n'est plus en attente (déjà finalisée ou annulée)." },
+            { status: 409 },
+          );
+        }
+        return NextResponse.json({ error: finalizeError.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ success: true });
+    }
+
     const { error } = await supabase
       .from("purchases")
       .update({ status })

@@ -50,12 +50,16 @@ users: {
           id: string;
           product_id: string;
           code: string;
+          /** Generated column: public.normalize_gift_code(code), unique. */
+          code_normalized: string;
           status: "available" | "sold" | "reserved" | "refunded" | "expired";
           buy_price: number;
           sold_to_user_id: string | null;
           sold_at: string | null;
           batch_reference: string | null;
           expires_at: string | null;
+          /** Admin who added the code; null for codes created before 2026-10-30. */
+          created_by: string | null;
           created_at: string;
           updated_at: string;
         };

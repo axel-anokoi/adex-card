@@ -2,6 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { Pagination } from "./pagination";
+import { SearchEmptyState } from "./search-empty-state";
+import { extractStatusTerms, matchesSearch } from "@/lib/search";
+
+// Status keywords matched as whole words ("actif" must not match "inactif").
+const STATUS_TERMS: Record<string, "active" | "inactive"> = {
+  actif: "active", active: "active", inactif: "inactive", inactive: "inactive",
+};
+
 
 interface Category {
   id: string;
@@ -35,7 +43,12 @@ async function uploadImage(file: File, folder: string): Promise<string | null> {
   return null;
 }
 
-export function CategoryManager() {
+interface CategoryManagerProps {
+  /** Debounced term from the admin header. */
+  searchQuery?: string;
+}
+
+export function CategoryManager({ searchQuery = "" }: CategoryManagerProps = {}) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -44,6 +57,13 @@ export function CategoryManager() {
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
+
+  // Back to the first page whenever the term changes (state adjusted during render).
+  const [prevSearch, setPrevSearch] = useState(searchQuery);
+  if (prevSearch !== searchQuery) {
+    setPrevSearch(searchQuery);
+    setPage(0);
+  }
 
 const [formData, setFormData] = useState({
     name: "",
@@ -211,6 +231,13 @@ const resetForm = () => {
       </div>
     );
   }
+
+  const { statuses: searchStatuses, rest: searchText } = extractStatusTerms(searchQuery, STATUS_TERMS);
+  const filteredCategories = categories.filter(
+    (c) =>
+      searchStatuses.every((s) => s === (c.is_active ? "active" : "inactive")) &&
+      matchesSearch(searchText, [c.name, c.slug]),
+  );
 
   return (
     <div>
@@ -382,11 +409,11 @@ const resetForm = () => {
         </form>
       )}
 
-      {categories.length === 0 ? (
-        <p className="text-center text-black/60">Aucune catégorie</p>
+      {filteredCategories.length === 0 ? (
+        <SearchEmptyState query={searchQuery} emptyLabel="Aucune catégorie" />
       ) : (
         <div className="space-y-2">
-          {categories.slice(page * pageSize, (page + 1) * pageSize).map((category) => (
+          {filteredCategories.slice(page * pageSize, (page + 1) * pageSize).map((category) => (
             <div
               key={category.id}
               className={`flex items-center justify-between rounded-xl border p-4 ${
@@ -436,7 +463,7 @@ const resetForm = () => {
       <Pagination
         page={page}
         pageSize={pageSize}
-        total={categories.length}
+        total={filteredCategories.length}
         onPageChange={setPage}
         onPageSizeChange={(s) => { setPageSize(s); setPage(0); }}
       />

@@ -22,6 +22,21 @@ import { PlatformSettingsEditor } from "@/components/admin/platform-settings-edi
 
 type TabType = "overview" | "stats" | "purchases" | "refunds" | "discounts" | "users" | "audit" | "categorie" | "produit" | "code" | "plateforme" | "profil";
 
+// Contextual header search: tabs without a list (overview, stats, plateforme, profil)
+// have no entry, so the header hides its search control there.
+const SEARCH_PLACEHOLDERS: Partial<Record<TabType, string>> = {
+  code:      "Rechercher un code, produit, lot, acheteur…",
+  produit:   "Rechercher un produit…",
+  categorie: "Rechercher une catégorie…",
+  users:     "Rechercher un client (nom, email, téléphone)…",
+  purchases: "Rechercher un paiement (référence, client, montant)…",
+  refunds:   "Rechercher un remboursement (client, motif, montant)…",
+  discounts: "Rechercher un code promo…",
+  audit:     "Rechercher dans le journal (action, table, admin)…",
+};
+
+const SEARCH_DEBOUNCE_MS = 200;
+
 interface Stats {
   salesToday: number;
   salesThisMonth: number;
@@ -150,7 +165,15 @@ export default function AdminPage() {
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);
   const [discounts, setDiscounts] = useState<DiscountCode[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  // Raw value typed in the header, and its debounced copy passed to the tabs.
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const router = useRouter();
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchQuery(searchInput.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -259,18 +282,16 @@ export default function AdminPage() {
   };
 
   const handleUpdatePurchaseStatus = async (id: string, status: string) => {
-    try {
-      const res = await fetch(`/api/admin/purchases/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
-      if (res.ok) {
-        setPurchases((prev) => prev.map((p) => p.id === id ? { ...p, status } : p));
-      }
-    } catch (error) {
-      console.error("Failed to update purchase status:", error);
+    const res = await fetch(`/api/admin/purchases/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "Échec de la mise à jour de la commande");
     }
+    setPurchases((prev) => prev.map((p) => p.id === id ? { ...p, status } : p));
   };
 
   const handleProcessRefund = async (id: string) => {
@@ -331,7 +352,13 @@ const handleTabChange = (tab: string) => {
       plateforme: "plateforme",
       profil:     "profil",
     };
-    setActiveTab(tabMap[tab] || (tab as TabType));
+    const nextTab = tabMap[tab] || (tab as TabType);
+    if (nextTab !== activeTab) {
+      // The search is contextual: never carry a term over to another tab.
+      setSearchInput("");
+      setSearchQuery("");
+    }
+    setActiveTab(nextTab);
   };
 
   return (
@@ -352,6 +379,9 @@ const handleTabChange = (tab: string) => {
           title={activeTab}
           notificationCount={stats?.refundsPending || 0}
           onMobileMenuToggle={() => setMobileMenuOpen((prev) => !prev)}
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
+          searchPlaceholder={SEARCH_PLACEHOLDERS[activeTab]}
         />
 
         {/* Content */}
@@ -403,7 +433,7 @@ const handleTabChange = (tab: string) => {
 
           {/* Purchases Tab */}
           {activeTab === "purchases" && (
-            <PaymentsTab purchases={purchases} onUpdateStatus={handleUpdatePurchaseStatus} />
+            <PaymentsTab purchases={purchases} onUpdateStatus={handleUpdatePurchaseStatus} searchQuery={searchQuery} />
           )}
 
           {/* Refunds Tab */}
@@ -413,6 +443,7 @@ const handleTabChange = (tab: string) => {
               onApprove={handleApproveRefund}
               onReject={handleRejectRefund}
               onProcess={handleProcessRefund}
+              searchQuery={searchQuery}
             />
           )}
 
@@ -422,22 +453,23 @@ const handleTabChange = (tab: string) => {
               codes={discounts}
               onToggleActive={handleToggleDiscount}
               onDelete={handleDeleteDiscount}
+              searchQuery={searchQuery}
             />
           )}
 
           {/* Users Tab */}
-          {activeTab === "users" && <ClientManager />}
+          {activeTab === "users" && <ClientManager searchQuery={searchQuery} />}
 
           {/* Audit Tab */}
           {activeTab === "audit" && (
-            <AuditLogs logs={auditLogs} />
+            <AuditLogs logs={auditLogs} searchQuery={searchQuery} />
           )}
 
 {["categorie", "produit", "code"].includes(activeTab) && (
             <div className="rounded-xl border p-6" style={{ background: "var(--bg-card)", borderColor: "var(--border)" }}>
-              {activeTab === "categorie" && <CategoryManager />}
-              {activeTab === "produit" && <ProductManager />}
-              {activeTab === "code" && <CodeManager />}
+              {activeTab === "categorie" && <CategoryManager searchQuery={searchQuery} />}
+              {activeTab === "produit" && <ProductManager searchQuery={searchQuery} />}
+              {activeTab === "code" && <CodeManager searchQuery={searchQuery} />}
             </div>
           )}
 

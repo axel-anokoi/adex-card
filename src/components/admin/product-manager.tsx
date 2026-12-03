@@ -2,6 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { Pagination } from "./pagination";
+import { SearchEmptyState } from "./search-empty-state";
+import { extractStatusTerms, matchesSearch } from "@/lib/search";
+
+// Status keywords matched as whole words ("actif" must not match "inactif").
+const STATUS_TERMS: Record<string, "active" | "inactive"> = {
+  actif: "active", active: "active", inactif: "inactive", inactive: "inactive",
+};
+
 
 interface Category {
   id: string;
@@ -41,7 +49,12 @@ async function uploadImage(file: File, folder: string): Promise<string | null> {
   return null;
 }
 
-export function ProductManager() {
+interface ProductManagerProps {
+  /** Debounced term from the admin header. */
+  searchQuery?: string;
+}
+
+export function ProductManager({ searchQuery = "" }: ProductManagerProps = {}) {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,6 +65,13 @@ export function ProductManager() {
   const [filterCategory, setFilterCategory] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
+
+  // Back to the first page whenever the term changes (state adjusted during render).
+  const [prevSearch, setPrevSearch] = useState(searchQuery);
+  if (prevSearch !== searchQuery) {
+    setPrevSearch(searchQuery);
+    setPage(0);
+  }
 
 const [formData, setFormData] = useState({
     category_id: "",
@@ -184,9 +204,20 @@ const resetForm = () => {
     setEditingId(null);
   };
 
-  const filteredProducts = filterCategory
-    ? products.filter((p) => p.category?.slug === filterCategory)
-    : products;
+  const { statuses: searchStatuses, rest: searchText } = extractStatusTerms(searchQuery, STATUS_TERMS);
+  const filteredProducts = products.filter(
+    (p) =>
+      (!filterCategory || p.category?.slug === filterCategory) &&
+      searchStatuses.every((s) => s === (p.is_active ? "active" : "inactive")) &&
+      matchesSearch(searchText, [
+        p.category?.name,
+        p.category?.slug,
+        p.slug,
+        p.amount,
+        `${p.category?.name ?? ""} ${p.amount}`,
+        p.sell_price,
+      ]),
+  );
   const paginatedProducts = filteredProducts.slice(page * pageSize, (page + 1) * pageSize);
 
   if (loading) {
@@ -349,7 +380,7 @@ const resetForm = () => {
       )}
 
       {filteredProducts.length === 0 ? (
-        <p className="text-center text-black/60">Aucun produit</p>
+        <SearchEmptyState query={searchQuery} emptyLabel="Aucun produit" />
       ) : (
 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {paginatedProducts.map((product) => {

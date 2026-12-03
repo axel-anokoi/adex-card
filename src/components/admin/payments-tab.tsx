@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Pagination } from "./pagination";
+import { SearchEmptyState } from "./search-empty-state";
+import { matchesSearch } from "@/lib/search";
 
 interface PurchaseItem {
   id: string;
@@ -46,6 +48,8 @@ interface Purchase {
 interface PaymentsTabProps {
   purchases: Purchase[];
   onUpdateStatus?: (id: string, status: string) => Promise<void>;
+  /** Debounced term from the admin header. When provided, the local search field is hidden. */
+  searchQuery?: string;
 }
 
 const STATUS_STYLES: Record<string, { label: string; bg: string; color: string }> = {
@@ -840,8 +844,10 @@ function GeniusPaySection() {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
-  const [search, setSearch] = useState("");
+export function PaymentsTab({ purchases, onUpdateStatus, searchQuery }: PaymentsTabProps) {
+  const [localSearch, setLocalSearch] = useState("");
+  const isExternalSearch = searchQuery !== undefined;
+  const search = isExternalSearch ? searchQuery : localSearch;
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterMethod, setFilterMethod] = useState("all");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -852,22 +858,30 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
   const [resendingEmail, setResendingEmail] = useState<string | null>(null);
   const [resendSucceeded, setResendSucceeded] = useState<Set<string>>(new Set());
 
-  useEffect(() => { setPage(0); }, [search, filterStatus, filterMethod]);
+  // Back to the first page whenever the term or a filter changes (state adjusted during render).
+  const filtersKey = `${search}\u0000${filterStatus}\u0000${filterMethod}`;
+  const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
+  if (prevFiltersKey !== filtersKey) {
+    setPrevFiltersKey(filtersKey);
+    setPage(0);
+  }
 
   const filtered = purchases.filter((p) => {
     const matchStatus = filterStatus === "all" || p.status === filterStatus;
     const matchMethod = filterMethod === "all" || p.payment_method === filterMethod;
-    const q = search.toLowerCase();
-    const matchSearch =
-      !q ||
-      p.id.toLowerCase().includes(q) ||
-      p.user?.email?.toLowerCase().includes(q) ||
-      p.user?.nom?.toLowerCase().includes(q) ||
-      p.user?.prenoms?.toLowerCase().includes(q) ||
-      p.user?.telephone?.includes(q) ||
-      p.customer_name?.toLowerCase().includes(q) ||
-      p.customer_email?.toLowerCase().includes(q) ||
-      p.customer_phone?.includes(q);
+    const matchSearch = matchesSearch(search, [
+      p.id,
+      p.user?.email,
+      p.user?.nom,
+      p.user?.prenoms,
+      p.user?.telephone,
+      p.customer_name,
+      p.customer_email,
+      p.customer_phone,
+      p.total_amount,
+      p.payment_method,
+      ...(p.purchase_items ?? []).flatMap((it) => [it.product?.category?.name, it.gift_code?.code]),
+    ]);
     return matchStatus && matchMethod && matchSearch;
   });
 
@@ -894,6 +908,8 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
       if (selectedPurchase?.id === id) {
         setSelectedPurchase((prev) => prev ? { ...prev, status: "paid" } : prev);
       }
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "Erreur lors de la mise à jour");
     } finally {
       setUpdating(null);
     }
@@ -984,17 +1000,21 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
 
         {/* Filters */}
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <input
-            type="text"
-            placeholder="Rechercher par email, nom, téléphone, ID…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{
-              flex: 1, minWidth: 200, borderRadius: 10, border: "1px solid var(--border)",
-              background: "color-mix(in srgb, var(--bg2) 60%, transparent)",
-              color: "var(--text)", padding: "8px 14px", fontSize: 13, outline: "none",
-            }}
-          />
+          {!isExternalSearch && (
+            <input
+              type="search"
+              placeholder="Rechercher par email, nom, téléphone, ID…"
+              aria-label="Rechercher une commande"
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape") setLocalSearch(""); }}
+              style={{
+                flex: 1, minWidth: 200, borderRadius: 10, border: "1px solid var(--border)",
+                background: "color-mix(in srgb, var(--bg2) 60%, transparent)",
+                color: "var(--text)", padding: "8px 14px", fontSize: 13, outline: "none",
+              }}
+            />
+          )}
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
@@ -1029,9 +1049,7 @@ export function PaymentsTab({ purchases, onUpdateStatus }: PaymentsTabProps) {
 
         {/* List */}
         {filtered.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "60px 0", color: "var(--text-muted)" }}>
-            Aucune commande trouvée
-          </div>
+          <SearchEmptyState query={search} emptyLabel="Aucune commande trouvée" />
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {paginated.map((purchase) => {

@@ -2,9 +2,13 @@
 
 import { useState } from "react";
 import { AuditLog } from "@/types/audit";
+import { SearchEmptyState } from "./search-empty-state";
+import { matchesSearch } from "@/lib/search";
 
 interface AuditLogsProps {
   logs: AuditLog[];
+  /** Debounced term from the admin header. */
+  searchQuery?: string;
 }
 
 const actionConfig: Record<string, { label: string; bg: string; color: string }> = {
@@ -30,8 +34,24 @@ const card: React.CSSProperties = {
   padding: "20px 24px",
 };
 
-export function AuditLogs({ logs }: AuditLogsProps) {
+const MAX_VISIBLE_LOGS = 50;
+
+export function AuditLogs({ logs, searchQuery = "" }: AuditLogsProps) {
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  // Search runs on every loaded log (API returns the latest 100), then the display is capped.
+  const filteredLogs = (logs ?? []).filter((log) =>
+    matchesSearch(searchQuery, [
+      log.action,
+      actionConfig[log.action]?.label,
+      log.table_name,
+      tableLabels[log.table_name],
+      log.record_id,
+      log.actor?.email,
+      log.actor_id,
+      log.ip_address,
+    ]),
+  );
 
   if (!logs || logs.length === 0) {
     return (
@@ -51,8 +71,11 @@ export function AuditLogs({ logs }: AuditLogsProps) {
       <h3 className="mb-4 text-lg font-bold" style={{ color: "var(--text)" }}>
         Journal d&apos;audit
       </h3>
+      {filteredLogs.length === 0 && (
+        <SearchEmptyState query={searchQuery} emptyLabel="Aucune activité enregistrée" />
+      )}
       <div className="space-y-2">
-        {logs.slice(0, 50).map((log) => {
+        {filteredLogs.slice(0, MAX_VISIBLE_LOGS).map((log) => {
           const actionInfo = actionConfig[log.action] ?? {
             label: log.action,
             bg: "color-mix(in srgb, var(--text) 8%, transparent)",

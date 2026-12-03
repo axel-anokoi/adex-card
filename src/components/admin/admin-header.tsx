@@ -12,6 +12,11 @@ interface AdminHeaderProps {
   subtitle?: string;
   notificationCount?: number;
   onMobileMenuToggle?: () => void;
+  /** Contextual search of the active tab (controlled). */
+  searchValue?: string;
+  onSearchChange?: (value: string) => void;
+  /** When undefined, the active tab has no list and the search control is hidden. */
+  searchPlaceholder?: string;
 }
 
 const tabLabels: Record<string, { label: string; subtitle: string }> = {
@@ -33,6 +38,9 @@ export function AdminHeader({
   subtitle,
   notificationCount = 0,
   onMobileMenuToggle,
+  searchValue = "",
+  onSearchChange,
+  searchPlaceholder,
 }: AdminHeaderProps) {
   const [searchOpen, setSearchOpen]   = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -43,6 +51,13 @@ export function AdminHeader({
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef   = useRef<HTMLDivElement>(null);
   const searchRef  = useRef<HTMLDivElement>(null);
+
+  // Close the search panel when the active tab changes (state adjusted during render).
+  const [prevTab, setPrevTab] = useState(title);
+  if (prevTab !== title) {
+    setPrevTab(title);
+    setSearchOpen(false);
+  }
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -130,42 +145,87 @@ export function AdminHeader({
 
       {/* Right: Actions */}
       <div className="flex flex-shrink-0 items-center gap-1.5 md:gap-3">
-        {/* Search */}
-        <div className="relative" ref={searchRef}>
-          <button
-            onClick={() => setSearchOpen(!searchOpen)}
-            className="flex h-9 w-9 items-center justify-center rounded-lg transition-all"
-            style={iconBtn(searchOpen)}
-            aria-label="Rechercher"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-            </svg>
-          </button>
-
-          {searchOpen && (
-            <div
-              className="dropdown-anim absolute right-0 top-full mt-2 w-64 overflow-hidden rounded-xl p-2 md:w-72"
-              style={{
-                background: "color-mix(in srgb, var(--bg2) 97%, transparent)",
-                border: "1px solid var(--border)",
-                boxShadow: "var(--shadow-xl)",
-              }}
+        {/* Contextual search (hidden on tabs without a list) */}
+        {searchPlaceholder && onSearchChange && (
+          <div className="relative" ref={searchRef}>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(!searchOpen)}
+              className="relative flex h-9 w-9 items-center justify-center rounded-lg transition-all"
+              style={iconBtn(searchOpen || searchValue !== "")}
+              aria-label={searchValue ? `Recherche active : ${searchValue}` : "Rechercher"}
+              aria-expanded={searchOpen}
+              aria-controls="admin-header-search"
             >
-              <input
-                type="text"
-                placeholder="Rechercher..."
-                autoFocus
-                className="w-full rounded-lg px-3 py-2 text-sm outline-none"
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+              </svg>
+              {searchValue !== "" && (
+                <span
+                  className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full"
+                  style={{ background: "var(--cyan)" }}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+
+            {searchOpen && (
+              <div
+                id="admin-header-search"
+                role="search"
+                className="dropdown-anim absolute right-0 top-full mt-2 w-64 overflow-hidden rounded-xl p-2 md:w-80"
                 style={{
-                  background: "color-mix(in srgb, var(--bg) 70%, transparent)",
+                  background: "color-mix(in srgb, var(--bg2) 97%, transparent)",
                   border: "1px solid var(--border)",
-                  color: "var(--text)",
+                  boxShadow: "var(--shadow-xl)",
                 }}
-              />
-            </div>
-          )}
-        </div>
+              >
+                <div className="relative">
+                  <input
+                    type="search"
+                    value={searchValue}
+                    onChange={(e) => onSearchChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        // First Escape clears the term, second one closes the panel.
+                        if (searchValue) onSearchChange("");
+                        else setSearchOpen(false);
+                      }
+                    }}
+                    placeholder={searchPlaceholder}
+                    aria-label={searchPlaceholder}
+                    autoFocus
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full rounded-lg py-2 pl-3 pr-8 text-sm outline-none [&::-webkit-search-cancel-button]:hidden"
+                    style={{
+                      background: "color-mix(in srgb, var(--bg) 70%, transparent)",
+                      border: "1px solid var(--border)",
+                      color: "var(--text)",
+                    }}
+                  />
+                  {searchValue && (
+                    <button
+                      type="button"
+                      onClick={() => onSearchChange("")}
+                      className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded"
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label="Effacer la recherche"
+                    >
+                      <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+                <p className="mt-1.5 px-1 text-[11px]" style={{ color: "var(--text-faint, var(--text-muted))" }}>
+                  Échap pour effacer
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Theme Toggle */}
         <div className="flex h-9 w-9 items-center justify-center rounded-lg" style={iconBtn(false)}>

@@ -2,11 +2,15 @@
 
 import { useState } from "react";
 import { DiscountCode } from "@/types/discounts";
+import { SearchEmptyState } from "./search-empty-state";
+import { matchesSearch } from "@/lib/search";
 
 interface DiscountManagerProps {
   codes: DiscountCode[];
   onToggleActive: (id: string, isActive: boolean) => void;
   onDelete: (id: string) => void;
+  /** Debounced term from the admin header. */
+  searchQuery?: string;
 }
 
 const typeLabels = {
@@ -27,7 +31,7 @@ const labelStyle: React.CSSProperties = {
   color: "var(--text-muted)", marginBottom: 6,
 };
 
-export function DiscountManager({ codes, onToggleActive, onDelete }: DiscountManagerProps) {
+export function DiscountManager({ codes, onToggleActive, onDelete, searchQuery = "" }: DiscountManagerProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [filter, setFilter]         = useState<"all" | "active" | "inactive">("all");
   const [saving, setSaving]         = useState(false);
@@ -39,10 +43,15 @@ export function DiscountManager({ codes, onToggleActive, onDelete }: DiscountMan
     min_order_amount: 0, max_uses: 0, max_uses_per_user: 1,
   });
 
+  // Same rule as the refunds tab: a search term looks across every state, the
+  // active/inactive tab applies again once the term is cleared.
+  const isSearching = searchQuery.trim() !== "";
+  const effectiveFilter = isSearching ? "all" : filter;
+
   const filteredCodes = codes.filter((c) => {
-    if (filter === "active")   return c.is_active;
-    if (filter === "inactive") return !c.is_active;
-    return true;
+    if (effectiveFilter === "active"   && !c.is_active) return false;
+    if (effectiveFilter === "inactive" &&  c.is_active) return false;
+    return matchesSearch(searchQuery, [c.code, c.description, typeLabels[c.discount_type]]);
   });
 
   const formatDiscount = (code: DiscountCode) => {
@@ -91,20 +100,24 @@ export function DiscountManager({ codes, onToggleActive, onDelete }: DiscountMan
       {/* Top bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-2">
-          {filterOpts.map(({ key, label }) => (
-            <button
-              key={key}
-              onClick={() => setFilter(key)}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium transition-all"
-              style={{
-                background: filter === key ? "var(--cyan)" : "color-mix(in srgb, var(--text) 6%, transparent)",
-                color: filter === key ? "#000" : "var(--text-muted)",
-                border: `1px solid ${filter === key ? "var(--border-cyan)" : "var(--border)"}`,
-              }}
-            >
-              {label}
-            </button>
-          ))}
+          {filterOpts.map(({ key, label }) => {
+            const isActive = !isSearching && filter === key;
+            return (
+              <button
+                key={key}
+                onClick={() => setFilter(key)}
+                aria-pressed={isActive}
+                className="rounded-lg px-3 py-1.5 text-sm font-medium transition-all"
+                style={{
+                  background: isActive ? "var(--cyan)" : "color-mix(in srgb, var(--text) 6%, transparent)",
+                  color: isActive ? "#000" : "var(--text-muted)",
+                  border: `1px solid ${isActive ? "var(--border-cyan)" : "var(--border)"}`,
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
         <button
           onClick={() => setShowCreate(!showCreate)}
@@ -208,10 +221,21 @@ export function DiscountManager({ codes, onToggleActive, onDelete }: DiscountMan
       )}
 
       {/* Code list */}
-      {filteredCodes.length === 0 ? (
-        <p className="py-10 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-          Aucun code promo
+      {isSearching && filter !== "all" && (
+        <p className="-mt-2 mb-4 text-xs" style={{ color: "var(--text-muted)" }}>
+          Recherche dans tous les états : le filtre « {filterOpts.find((o) => o.key === filter)?.label} » s&apos;appliquera de nouveau une fois la recherche effacée.
         </p>
+      )}
+
+      {filteredCodes.length === 0 ? (
+        <SearchEmptyState
+          query={searchQuery}
+          emptyLabel={
+            effectiveFilter === "all"
+              ? "Aucun code promo"
+              : `Aucun code promo ${effectiveFilter === "active" ? "actif" : "inactif"}`
+          }
+        />
       ) : (
         <div className="space-y-2">
           {filteredCodes.map((code) => (

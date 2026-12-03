@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Pagination } from "./pagination";
+import { SearchEmptyState } from "./search-empty-state";
+import { matchesSearch } from "@/lib/search";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -415,15 +417,29 @@ function ClientModal({
 type SortKey = "spent" | "recent" | "orders" | "last_order";
 type StatusFilter = "all" | "active" | "blocked";
 
-export function ClientManager() {
+interface ClientManagerProps {
+  /** Debounced term from the admin header. When provided, the local search field is hidden. */
+  searchQuery?: string;
+}
+
+export function ClientManager({ searchQuery }: ClientManagerProps = {}) {
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
+  const isExternalSearch = searchQuery !== undefined;
+  const search = isExternalSearch ? searchQuery : localSearch;
   const [filterStatus, setFilterStatus] = useState<StatusFilter>("all");
   const [sortBy, setSortBy] = useState<SortKey>("spent");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  // Back to the first page whenever the term changes (state adjusted during render).
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (prevSearch !== search) {
+    setPrevSearch(search);
+    setPage(0);
+  }
 
   const fetchClients = useCallback(async () => {
     try {
@@ -446,16 +462,14 @@ export function ClientManager() {
     .filter((c) => {
       if (filterStatus === "active" && c.is_blocked) return false;
       if (filterStatus === "blocked" && !c.is_blocked) return false;
-      if (search) {
-        const q = search.toLowerCase();
-        return (
-          c.email.toLowerCase().includes(q) ||
-          c.nom?.toLowerCase().includes(q) ||
-          c.prenoms?.toLowerCase().includes(q) ||
-          c.telephone?.includes(q)
-        );
-      }
-      return true;
+      return matchesSearch(search, [
+        c.email,
+        c.nom,
+        c.prenoms,
+        [c.prenoms, c.nom].filter(Boolean).join(" "),
+        c.telephone,
+        c.telephone?.replace(/\s+/g, ""),
+      ]);
     })
     .sort((a, b) => {
       if (sortBy === "spent")      return b.total_spent - a.total_spent;
@@ -545,13 +559,17 @@ export function ClientManager() {
 
         {/* Filters */}
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <input
-            type="text"
-            placeholder="Rechercher par nom, email, téléphone…"
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(0); }}
-            style={{ flex: 1, minWidth: 200, borderRadius: 10, border: "1px solid var(--border)", background: "color-mix(in srgb, var(--bg2) 60%, transparent)", color: "var(--text)", padding: "8px 14px", fontSize: 13, outline: "none" }}
-          />
+          {!isExternalSearch && (
+            <input
+              type="search"
+              placeholder="Rechercher par nom, email, téléphone…"
+              aria-label="Rechercher un client"
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape") setLocalSearch(""); }}
+              style={{ flex: 1, minWidth: 200, borderRadius: 10, border: "1px solid var(--border)", background: "color-mix(in srgb, var(--bg2) 60%, transparent)", color: "var(--text)", padding: "8px 14px", fontSize: 13, outline: "none" }}
+            />
+          )}
           <select
             value={filterStatus}
             onChange={(e) => { setFilterStatus(e.target.value as StatusFilter); setPage(0); }}
@@ -575,7 +593,7 @@ export function ClientManager() {
 
         {/* List */}
         {filtered.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "60px 0", color: "var(--text-muted)" }}>Aucun client trouvé</div>
+          <SearchEmptyState query={search} emptyLabel="Aucun client trouvé" />
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {paginated.map((client) => {
